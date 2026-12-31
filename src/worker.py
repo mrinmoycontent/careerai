@@ -726,84 +726,71 @@ async def get_all_listings(
 
     cache_is_valid = (
         not force_refresh
-        and now - float(
-            _jobs_cache.get("created", 0)
-        ) < CACHE_TTL_SECONDS
+        and now - float(_jobs_cache.get("created", 0))
+        < CACHE_TTL_SECONDS
     )
 
     if cache_is_valid:
         cached = []
-
         for job_type in JOB_TYPES:
-            cached.extend(
-                _jobs_cache.get(job_type, [])
-            )
-
+            cached.extend(_jobs_cache.get(job_type, []))
         if cached:
+            # A cached catalogue can be returned immediately. Refresh RSS
+            # concurrently only when its shared cache has expired.
             rss_jobs = await collect_google_news_rss()
-            merged_cached = {item["id"]: item for item in cached}
-            merged_cached.update({item["id"]: item for item in rss_jobs})
-            return list(merged_cached.values())
+            merged = {item["id"]: item for item in cached}
+            merged.update({item["id"]: item for item in rss_jobs})
+            return list(merged.values())
 
-    try:
-        collected: dict[str, list[dict[str, Any]]] = {}
+    # Cold requests used to crawl several pages one after another. Four
+    # sources x several pages could exceed the frontend's 20-second limit.
+    # Fetch the first current page from each source concurrently instead.
+    tasks = [
+        collect_jobs(job_type, max_pages=1)
+        for job_type in JOB_TYPES
+    ]
+    tasks.append(collect_google_news_rss())
 
-        page_limits = {
-            "full-time": 4,
-            "part-time": 2,
-            "work-from-home": 2,
-            "internship": 4,
-        }
+    results = await asyncio.gather(*tasks, return_exceptions=True)
 
-        batches = await asyncio.gather(*(
-            collect_jobs(job_type, max_pages=page_limits[job_type])
-            for job_type in JOB_TYPES
-        ), return_exceptions=True)
+    collected: dict[str, list[dict[str, Any]]] = {}
+    for job_type, raw in zip(JOB_TYPES, results[:-1]):
+        collected[job_type] = (
+            normalize_jobs(raw)
+            if isinstance(raw, list)
+            else []
+        )
 
-        for job_type, raw in zip(JOB_TYPES, batches):
-            collected[job_type] = (
-                normalize_jobs(raw)
-                if isinstance(raw, list)
-                else []
-            )
+    _jobs_cache.update({
+        "created": now,
+        **collected,
+    })
 
-        _jobs_cache.update({
-            "created": now,
-            **collected,
-        })
-
-        merged: dict[str, dict[str, Any]] = {}
-
-        for job_type in JOB_TYPES:
-            for item in collected[job_type]:
-                merged[item["id"]] = item
-
-        rss_jobs = await collect_google_news_rss()
-        for item in rss_jobs:
+    merged: dict[str, dict[str, Any]] = {}
+    for job_type in JOB_TYPES:
+        for item in collected[job_type]:
             merged[item["id"]] = item
+
+    rss_result = results[-1]
+    if isinstance(rss_result, list):
+        for item in rss_result:
+            merged[item["id"]] = item
+
+    if merged:
         return list(merged.values())
 
-    except Exception as exc:
-        cached = []
+    # Serve previously collected data if sources temporarily return empty.
+    cached = []
+    for job_type in JOB_TYPES:
+        cached.extend(_jobs_cache.get(job_type, []))
+    cached.extend(_rss_cache.get("jobs", []))
+    if cached:
+        return cached
 
-        for job_type in JOB_TYPES:
-            cached.extend(
-                _jobs_cache.get(job_type, [])
-            )
-
-        rss_jobs = await collect_google_news_rss()
-        if cached or rss_jobs:
-            merged_fallback = {item["id"]: item for item in cached}
-            merged_fallback.update({item["id"]: item for item in rss_jobs})
-            return list(merged_fallback.values())
-
-        raise HTTPException(
-            status_code=502,
-            detail=(
-                "Job source unavailable: "
-                f"{str(exc)[:250]}"
-            ),
-        ) from exc
+    raise HTTPException(
+        status_code=502,
+        detail="Job sources did not return data. Please retry shortly.",
+    )
 
 
 # ---------------------------------------------------------

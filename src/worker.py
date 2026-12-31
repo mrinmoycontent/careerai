@@ -1013,6 +1013,8 @@ decisions with accurate, actionable information.
             },
             payload={
                 "model": "openrouter/free",
+                "temperature": 0.25,
+                "max_tokens": 750,
                 "messages": [
                     {
                         "role": "system",

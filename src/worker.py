@@ -467,11 +467,18 @@ async def collect_google_news_rss() -> list[dict[str, Any]]:
 
                 # Feed query includes Bengaluru/Bangalore. Do not require the
                 # publisher to repeat the city in the title or short snippet.
-                is_walkin = bool(re.search(
-                    r"\bwalk[ -]?in\b|walk-in interview|walkin",
-                    combined,
-                    re.I,
-                ))
+                # Every result from a Bengaluru walk-in-specific
+                # Google News query is treated as a walk-in announcement.
+                # Google News query relevance supplies the category; the item
+                # remains marked unverified until checked at the publisher.
+                is_walkin = (
+                    feed_type == "walk-in"
+                    or bool(re.search(
+                        r"\bwalk[ -]?in\b|walk-in interview|walkin",
+                        combined,
+                        re.I,
+                    ))
+                )
                 is_internship = bool(re.search(
                     r"\b(internship|intern|trainee)\b",
                     combined,

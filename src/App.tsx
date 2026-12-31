@@ -1,287 +1,431 @@
 
 import { useState } from "react";
 import {
-  Activity, ArrowRight, BriefcaseBusiness, BrainCircuit,
-  FileSearch, FileText, GraduationCap, LayoutDashboard,
-  MessageSquare, Search, Settings, Sparkles, Target,
-  UploadCloud, Users, MapPin, Menu, X
+  ArrowDownRight,
+  ArrowRight,
+  BriefcaseBusiness,
+  ChartNoAxesCombined,
+  Check,
+  ChevronDown,
+  CircleHelp,
+  FileSearch,
+  FileText,
+  GraduationCap,
+  LayoutDashboard,
+  MapPin,
+  Menu,
+  MessageSquareText,
+  Search,
+  Settings2,
+  Sparkles,
+  Target,
+  Upload,
+  Users,
+  X,
+  Zap,
 } from "lucide-react";
 
-const navigation = [
-  { name: "Overview", icon: LayoutDashboard },
-  { name: "AI Assistant", icon: MessageSquare },
-  { name: "Resume Intelligence", icon: FileSearch },
-  { name: "Find Jobs", icon: BriefcaseBusiness },
-  { name: "Internships", icon: GraduationCap },
-  { name: "Walk-in Interviews", icon: Users },
-  { name: "Job Matching", icon: Target },
+type Section =
+  | "Overview"
+  | "Find Jobs"
+  | "Internships"
+  | "Walk-in Interviews"
+  | "Resume Intelligence"
+  | "Job Matching"
+  | "AI Assistant";
+
+const navigation: {
+  label: Section;
+  icon: typeof LayoutDashboard;
+  group: string;
+}[] = [
+  { label: "Overview", icon: LayoutDashboard, group: "WORKSPACE" },
+  { label: "Find Jobs", icon: BriefcaseBusiness, group: "DISCOVER" },
+  { label: "Internships", icon: GraduationCap, group: "DISCOVER" },
+  { label: "Walk-in Interviews", icon: Users, group: "DISCOVER" },
+  { label: "Resume Intelligence", icon: FileSearch, group: "CAREER TOOLS" },
+  { label: "Job Matching", icon: Target, group: "CAREER TOOLS" },
+  { label: "AI Assistant", icon: MessageSquareText, group: "CAREER TOOLS" },
+];
+
+const opportunities = [
+  {
+    company: "Technology & product",
+    role: "Software and engineering roles",
+    type: "FULL-TIME",
+    detail: "Bengaluru opportunities",
+    initials: "TP",
+    tone: "mint",
+  },
+  {
+    company: "Early career",
+    role: "Internship opportunities",
+    type: "INTERNSHIP",
+    detail: "Entry-level opportunities",
+    initials: "EC",
+    tone: "peach",
+  },
+  {
+    company: "In-person hiring",
+    role: "Walk-in interview updates",
+    type: "WALK-IN",
+    detail: "Verified announcements only",
+    initials: "IH",
+    tone: "lavender",
+  },
 ];
 
 function App() {
-  const [active, setActive] = useState("Overview");
+  const [active, setActive] = useState<Section>("Overview");
   const [mobileMenu, setMobileMenu] = useState(false);
+  const [search, setSearch] = useState("");
+  const [resumeName, setResumeName] = useState("");
+  const [showHelp, setShowHelp] = useState(false);
 
-  const stats = [
-    { label: "Jobs collected", value: "122", icon: BriefcaseBusiness },
-    { label: "Internship candidates", value: "2", icon: GraduationCap },
-    { label: "Walk-in listings", value: "Pending", icon: Users },
-    { label: "AI assistant", value: "Ready", icon: BrainCircuit },
-  ];
+  const selectSection = (section: Section) => {
+    setActive(section);
+    setMobileMenu(false);
+  };
+
+  const groups = ["WORKSPACE", "DISCOVER", "CAREER TOOLS"];
 
   return (
-    <div className="min-h-screen bg-[#f6f8fc] text-slate-900">
+    <div className="career-shell">
       {mobileMenu && (
-        <div
-          className="fixed inset-0 z-40 bg-slate-950/40 lg:hidden"
+        <button
+          className="mobile-scrim"
+          aria-label="Close navigation"
           onClick={() => setMobileMenu(false)}
         />
       )}
 
-      <aside className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col bg-[#101b35] text-white transition-transform lg:translate-x-0 ${mobileMenu ? "translate-x-0" : "-translate-x-full"}`}>
-        <div className="flex h-20 items-center justify-between border-b border-white/10 px-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-500">
-              <BrainCircuit size={23} />
-            </div>
-            <div>
-              <div className="text-lg font-bold tracking-tight">CareerAI</div>
-              <div className="text-xs text-slate-400">Career intelligence</div>
-            </div>
+      <aside className={`career-sidebar ${mobileMenu ? "sidebar-open" : ""}`}>
+        <div className="brand">
+          <div className="brand-mark">
+            <span>C</span>
+            <span className="brand-mark-dot" />
           </div>
-          <button className="lg:hidden" onClick={() => setMobileMenu(false)}>
-            <X size={20} />
-          </button>
-        </div>
-
-        <div className="px-4 pt-7">
-          <p className="mb-3 px-3 text-[10px] font-bold uppercase tracking-[0.2em] text-slate-500">
-            Workspace
-          </p>
-          <nav className="space-y-1">
-            {navigation.map((item) => {
-              const Icon = item.icon;
-              const selected = active === item.name;
-
-              return (
-                <button
-                  key={item.name}
-                  onClick={() => {
-                    setActive(item.name);
-                    setMobileMenu(false);
-                  }}
-                  className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm transition ${
-                    selected
-                      ? "bg-indigo-500 text-white shadow-lg shadow-indigo-950/30"
-                      : "text-slate-300 hover:bg-white/10 hover:text-white"
-                  }`}
-                >
-                  <Icon size={18} />
-                  <span>{item.name}</span>
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-
-        <div className="mt-auto border-t border-white/10 p-5">
+          <div>
+            <div className="brand-name">career<span>ai.</span></div>
+            <div className="brand-caption">CAREER INTELLIGENCE</div>
+          </div>
           <button
-            onClick={() => setActive("Settings")}
-            className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm text-slate-300 hover:bg-white/10"
+            className="mobile-close"
+            onClick={() => setMobileMenu(false)}
+            aria-label="Close menu"
           >
-            <Settings size={18} />
-            Settings
+            <X size={19} />
           </button>
-          <div className="mt-4 rounded-xl bg-white/5 p-4">
-            <div className="flex items-center gap-2 text-xs font-semibold text-indigo-300">
-              <Sparkles size={14} />
-              Open-source project
-            </div>
-            <p className="mt-2 text-xs leading-5 text-slate-400">
-              Career intelligence designed to make opportunities easier to find.
-            </p>
-          </div>
         </div>
-      </aside>
 
-      <main className="min-h-screen lg:ml-64">
-        <header className="sticky top-0 z-30 flex h-20 items-center justify-between border-b border-slate-200 bg-white/90 px-5 backdrop-blur md:px-9">
-          <div className="flex items-center gap-3">
-            <button
-              className="rounded-lg p-2 hover:bg-slate-100 lg:hidden"
-              onClick={() => setMobileMenu(true)}
-            >
-              <Menu size={21} />
-            </button>
-            <div>
-              <p className="text-xs text-slate-500">CareerAI workspace</p>
-              <h1 className="text-lg font-bold">{active}</h1>
-            </div>
-          </div>
-          <div className="flex items-center gap-3">
-            <div className="hidden items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-700 sm:flex">
-              <span className="h-2 w-2 rounded-full bg-emerald-500" />
-              Development environment
-            </div>
-            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-indigo-100 text-sm font-bold text-indigo-700">
-              C
-            </div>
-          </div>
-        </header>
+        <div className="sidebar-location">
+          <MapPin size={14} />
+          <span>Bengaluru, India</span>
+          <span className="location-dot" />
+        </div>
 
-        <div className="mx-auto max-w-7xl space-y-8 px-5 py-8 md:px-9">
-          <section className="relative overflow-hidden rounded-3xl bg-[#182747] p-7 text-white md:p-10">
-            <div className="relative z-10 max-w-2xl">
-              <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-indigo-300/20 bg-indigo-400/10 px-3 py-1.5 text-xs font-medium text-indigo-200">
-                <Sparkles size={14} />
-                Your career intelligence workspace
-              </div>
-              <h2 className="text-3xl font-bold leading-tight tracking-tight md:text-4xl">
-                Make your next career move with confidence.
-              </h2>
-              <p className="mt-4 max-w-xl text-sm leading-7 text-slate-300">
-                Explore Bengaluru opportunities, understand your skills,
-                improve your resume and prepare for your next interview.
-              </p>
-              <button
-                onClick={() => setActive("AI Assistant")}
-                className="mt-7 inline-flex items-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-semibold text-[#182747] transition hover:bg-indigo-50"
-              >
-                Talk to CareerAI <ArrowRight size={16} />
-              </button>
-            </div>
-            <div className="pointer-events-none absolute -right-16 -top-24 h-80 w-80 rounded-full border border-white/10" />
-            <div className="pointer-events-none absolute -right-4 -bottom-36 h-96 w-96 rounded-full border border-white/10" />
-            <BrainCircuit className="absolute bottom-8 right-10 hidden text-indigo-300/20 md:block" size={150} strokeWidth={1} />
-          </section>
-
-          <section>
-            <div className="mb-5 flex items-center justify-between">
-              <div>
-                <h3 className="text-lg font-bold">Your workspace</h3>
-                <p className="mt-1 text-sm text-slate-500">Current development data</p>
-              </div>
-              <span className="rounded-lg bg-slate-100 px-3 py-2 text-xs font-medium text-slate-500">
-                Bengaluru only
-              </span>
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              {stats.map((stat) => {
-                const Icon = stat.icon;
-                return (
-                  <div key={stat.label} className="rounded-2xl border border-slate-200 bg-white p-5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm text-slate-500">{stat.label}</span>
-                      <div className="rounded-xl bg-indigo-50 p-2.5 text-indigo-600">
-                        <Icon size={19} />
-                      </div>
-                    </div>
-                    <div className="mt-4 text-2xl font-bold">{stat.value}</div>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-
-          <section className="grid gap-5 lg:grid-cols-2">
-            <div className="rounded-2xl border border-slate-200 bg-white p-6">
-              <div className="flex items-center gap-3">
-                <div className="rounded-xl bg-violet-50 p-3 text-violet-600">
-                  <FileText size={22} />
-                </div>
-                <div>
-                  <h3 className="font-bold">Resume Intelligence</h3>
-                  <p className="mt-1 text-xs text-slate-500">Understand and improve your resume</p>
-                </div>
-              </div>
-
-              <label className="mt-6 flex cursor-pointer flex-col items-center rounded-xl border-2 border-dashed border-slate-200 bg-slate-50 px-4 py-8 text-center transition hover:border-indigo-300 hover:bg-indigo-50/40">
-                <UploadCloud size={28} className="text-indigo-500" />
-                <span className="mt-3 text-sm font-semibold">Choose your resume</span>
-                <span className="mt-1 text-xs text-slate-500">PDF or DOCX · Maximum 5 MB</span>
-                <input
-                  type="file"
-                  accept=".pdf,.docx"
-                  className="hidden"
-                  onChange={(e) => {
-                    if (e.target.files?.[0]) {
-                      alert("Resume selected. Upload integration is the next step.");
-                    }
-                  }}
-                />
-              </label>
-            </div>
-
-            <div className="rounded-2xl border border-slate-200 bg-white p-6">
-              <div className="flex items-center gap-3">
-                <div className="rounded-xl bg-emerald-50 p-3 text-emerald-600">
-                  <Search size={22} />
-                </div>
-                <div>
-                  <h3 className="font-bold">Discover opportunities</h3>
-                  <p className="mt-1 text-xs text-slate-500">Explore opportunities in Bengaluru</p>
-                </div>
-              </div>
-
-              <div className="mt-6 space-y-3">
-                {[
-                  { title: "Full-time jobs", desc: "Explore collected Bengaluru vacancies", icon: BriefcaseBusiness },
-                  { title: "Internships", desc: "Find early-career opportunities", icon: GraduationCap },
-                  { title: "Walk-in interviews", desc: "Find verified interview announcements", icon: MapPin },
-                ].map((item) => {
+        <nav className="sidebar-nav" aria-label="Main navigation">
+          {groups.map((group) => (
+            <div className="nav-group" key={group}>
+              <p className="nav-heading">{group}</p>
+              {navigation
+                .filter((item) => item.group === group)
+                .map((item) => {
                   const Icon = item.icon;
+                  const selected = active === item.label;
+
                   return (
                     <button
-                      key={item.title}
-                      onClick={() => setActive(item.title === "Full-time jobs" ? "Find Jobs" : item.title === "Internships" ? "Internships" : "Walk-in Interviews")}
-                      className="flex w-full items-center gap-3 rounded-xl border border-slate-100 p-3 text-left transition hover:border-indigo-200 hover:bg-indigo-50/40"
+                      key={item.label}
+                      className={`nav-item ${selected ? "nav-active" : ""}`}
+                      onClick={() => selectSection(item.label)}
+                      aria-current={selected ? "page" : undefined}
                     >
-                      <Icon size={19} className="text-indigo-600" />
-                      <div className="flex-1">
-                        <div className="text-sm font-semibold">{item.title}</div>
-                        <div className="mt-1 text-xs text-slate-500">{item.desc}</div>
-                      </div>
-                      <ArrowRight size={16} className="text-slate-400" />
+                      <Icon size={17} strokeWidth={1.8} />
+                      <span>{item.label}</span>
+                      {selected && <span className="nav-indicator" />}
                     </button>
                   );
                 })}
-              </div>
             </div>
-          </section>
+          ))}
+        </nav>
 
-          <section className="rounded-2xl border border-slate-200 bg-white p-6">
-            <div className="flex items-center gap-3">
-              <div className="rounded-xl bg-amber-50 p-3 text-amber-600">
-                <Activity size={21} />
-              </div>
-              <div>
-                <h3 className="font-bold">Development status</h3>
-                <p className="mt-1 text-xs text-slate-500">CareerAI feature integration</p>
-              </div>
+        <div className="sidebar-bottom">
+          <div className="sidebar-note">
+            <div className="note-icon"><Zap size={16} /></div>
+            <div>
+              <strong>Built for your next move.</strong>
+              <p>Discover opportunities. Understand your skills. Move forward.</p>
             </div>
-            <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {[
-                "Resume extraction",
-                "Skill detection",
-                "Job collection",
-                "Resume matching",
-                "AI chat backend",
-                "Frontend integration",
-              ].map((feature, index) => (
-                <div key={feature} className="flex items-center gap-2 text-sm">
-                  <span className={`h-2 w-2 rounded-full ${index < 5 ? "bg-emerald-500" : "bg-amber-400"}`} />
-                  <span className="text-slate-600">{feature}</span>
+          </div>
+          <button className="nav-item settings-link" onClick={() => setActive("Overview")}>
+            <Settings2 size={17} />
+            <span>Settings</span>
+          </button>
+          <div className="sidebar-footer">OPEN SOURCE · BUILT WITH PURPOSE</div>
+        </div>
+      </aside>
+
+      <main className="career-main">
+        <header className="topbar">
+          <div className="topbar-left">
+            <button
+              className="mobile-menu-button"
+              onClick={() => setMobileMenu(true)}
+              aria-label="Open navigation"
+            >
+              <Menu size={21} />
+            </button>
+            <div className="breadcrumb">
+              <span>CareerAI</span>
+              <span className="breadcrumb-separator">/</span>
+              <strong>{active}</strong>
+            </div>
+          </div>
+          <div className="topbar-right">
+            <div className="topbar-status">
+              <span className="status-dot" />
+              Bengaluru workspace
+            </div>
+            <button
+              className="help-button"
+              onClick={() => setShowHelp(!showHelp)}
+              aria-label="Help"
+            >
+              <CircleHelp size={19} />
+            </button>
+          </div>
+        </header>
+
+        <div className="page-content">
+          {active === "Overview" ? (
+            <>
+              <section className="intro-row">
+                <div>
+                  <div className="eyebrow">
+                    <span className="eyebrow-line" />
+                    YOUR CAREER, WITH CLARITY
+                  </div>
+                  <h1>Make your next move<br /><em>count.</em></h1>
+                  <p className="intro-description">
+                    A clearer view of your skills, opportunities and the
+                    steps that can move your career forward.
+                  </p>
                 </div>
-              ))}
-            </div>
-            <p className="mt-5 text-xs leading-5 text-slate-400">
-              This dashboard currently displays development information.
-              Live API connections and verified vacancy status will be integrated separately.
-            </p>
-          </section>
+                <div className="intro-side">
+                  <div className="date-label">YOUR SEARCH REGION</div>
+                  <div className="region-label">
+                    <MapPin size={17} /> Bengaluru
+                  </div>
+                  <p>Jobs, internships and walk-ins in one place.</p>
+                </div>
+              </section>
 
-          <footer className="pb-4 text-center text-xs text-slate-400">
-            CareerAI · Open-source career intelligence · Bengaluru
+              <section className="search-panel">
+                <div className="search-icon"><Search size={20} /></div>
+                <input
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="What role or skill are you looking for?"
+                  aria-label="Search roles and skills"
+                />
+                <button
+                  onClick={() => selectSection("Find Jobs")}
+                  className="search-submit"
+                >
+                  Explore opportunities <ArrowRight size={16} />
+                </button>
+              </section>
+
+              <section className="overview-grid">
+                <div className="primary-column">
+                  <div className="section-heading">
+                    <div>
+                      <div className="eyebrow">YOUR STARTING POINT</div>
+                      <h2>Career workspace</h2>
+                    </div>
+                    <span className="section-caption">DEVELOPMENT DATA</span>
+                  </div>
+
+                  <div className="metrics-grid">
+                    <article className="metric-card metric-dark">
+                      <div className="metric-top">
+                        <span>Collected job listings</span>
+                        <BriefcaseBusiness size={18} />
+                      </div>
+                      <div className="metric-number">122</div>
+                      <div className="metric-bottom">
+                        <span>Previously collected</span>
+                        <ArrowDownRight size={16} />
+                      </div>
+                    </article>
+
+                    <article className="metric-card metric-lime">
+                      <div className="metric-top">
+                        <span>Internship candidates</span>
+                        <GraduationCap size={19} />
+                      </div>
+                      <div className="metric-number">02</div>
+                      <div className="metric-bottom">
+                        <span>Previously collected</span>
+                        <ArrowDownRight size={16} />
+                      </div>
+                    </article>
+                  </div>
+
+                  <div className="section-heading opportunities-heading">
+                    <div>
+                      <div className="eyebrow">EXPLORE YOUR OPTIONS</div>
+                      <h2>Find your next opportunity</h2>
+                    </div>
+                    <span className="section-caption">BENGALURU ONLY</span>
+                  </div>
+
+                  <div className="opportunity-list">
+                    {opportunities.map((item) => (
+                      <button
+                        key={item.type}
+                        className="opportunity-row"
+                        onClick={() =>
+                          selectSection(
+                            item.type === "FULL-TIME"
+                              ? "Find Jobs"
+                              : item.type === "INTERNSHIP"
+                                ? "Internships"
+                                : "Walk-in Interviews",
+                          )
+                        }
+                      >
+                        <div className={`company-symbol ${item.tone}`}>
+                          {item.initials}
+                        </div>
+                        <div className="opportunity-copy">
+                          <div className="opportunity-company">{item.company}</div>
+                          <div className="opportunity-role">{item.role}</div>
+                          <div className="opportunity-detail">{item.detail}</div>
+                        </div>
+                        <div className="opportunity-type">{item.type}</div>
+                        <ArrowRight size={17} className="opportunity-arrow" />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="secondary-column">
+                  <section className="resume-panel">
+                    <div className="panel-overline">
+                      <FileText size={16} /> CAREER PROFILE
+                    </div>
+                    <h2>Your resume<br /><em>is your starting point.</em></h2>
+                    <p>
+                      Understand your skills and discover where your
+                      experience can take you.
+                    </p>
+                    <label className="upload-zone">
+                      <Upload size={20} />
+                      <strong>{resumeName || "Choose your resume"}</strong>
+                      <span>PDF or DOCX · Maximum 5 MB</span>
+                      <input
+                        type="file"
+                        accept=".pdf,.docx"
+                        onChange={(event) => {
+                          const file = event.target.files?.[0];
+                          if (!file) return;
+                          if (file.size > 5 * 1024 * 1024) {
+                            alert("Please choose a file smaller than 5 MB.");
+                            event.target.value = "";
+                            return;
+                          }
+                          setResumeName(file.name);
+                        }}
+                      />
+                    </label>
+                    <button
+                      className="text-link"
+                      onClick={() => selectSection("Resume Intelligence")}
+                    >
+                      Explore resume intelligence <ArrowRight size={15} />
+                    </button>
+                  </section>
+
+                  <section className="insight-panel">
+                    <div className="insight-top">
+                      <div className="insight-icon"><ChartNoAxesCombined size={18} /></div>
+                      <span>YOUR CAREER TOOLKIT</span>
+                    </div>
+                    <h3>Know what you bring.<br />See what comes next.</h3>
+                    <p>
+                      Compare your skills with job requirements and
+                      identify practical learning gaps.
+                    </p>
+                    <button
+                      className="insight-action"
+                      onClick={() => selectSection("Job Matching")}
+                    >
+                      Explore job matching <ArrowRight size={16} />
+                    </button>
+                  </section>
+
+                  <div className="privacy-note">
+                    <Sparkles size={15} />
+                    <span>Designed around useful opportunities, not noise.</span>
+                  </div>
+                </div>
+              </section>
+            </>
+          ) : (
+            <section className="feature-page">
+              <div className="eyebrow">
+                <span className="eyebrow-line" />
+                CAREERAI WORKSPACE
+              </div>
+              <h1>{active}</h1>
+              <p className="feature-intro">
+                {active === "Find Jobs"
+                  ? "Explore job opportunities within Bengaluru."
+                  : active === "Internships"
+                    ? "Explore early-career opportunities within Bengaluru."
+                    : active === "Walk-in Interviews"
+                      ? "Find in-person hiring announcements in Bengaluru."
+                      : active === "Resume Intelligence"
+                        ? "Understand your resume, skills and areas for improvement."
+                        : active === "Job Matching"
+                          ? "Compare your skills with the requirements of job opportunities."
+                          : "Get help understanding your career options and next steps."}
+              </p>
+
+              <div className="feature-notice">
+                <div className="notice-symbol"><Sparkles size={20} /></div>
+                <div>
+                  <h3>Feature integration required</h3>
+                  <p>
+                    This screen is a redesigned frontend entry point.
+                    Its live data and actions still need to be connected
+                    to the existing CareerAI API.
+                  </p>
+                </div>
+              </div>
+
+              <button className="back-link" onClick={() => selectSection("Overview")}>
+                <ArrowRight size={16} className="back-arrow" /> Back to overview
+              </button>
+            </section>
+          )}
+
+          {showHelp && (
+            <div className="help-popover">
+              <button onClick={() => setShowHelp(false)} aria-label="Close help">
+                <X size={16} />
+              </button>
+              <strong>CareerAI help</strong>
+              <p>Explore opportunities, review your skills and prepare your next career move.</p>
+            </div>
+          )}
+
+          <footer className="page-footer">
+            <span>CAREERAI © 2026</span>
+            <span>CAREER INTELLIGENCE · BENGALURU</span>
           </footer>
         </div>
       </main>

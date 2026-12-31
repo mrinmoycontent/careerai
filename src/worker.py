@@ -278,6 +278,7 @@ def get_openrouter_key() -> str | None:
 
     return str(value).strip() or None
 
+
 # ---------------------------------------------------------
 # EXTERNAL API REQUESTS
 # ---------------------------------------------------------
@@ -925,7 +926,7 @@ async def careerai_chat(payload: dict):
             detail="Send a non-empty messages array",
         )
 
-        cleaned = []
+    cleaned = []
 
     for item in messages[-30:]:
         if (
@@ -968,7 +969,6 @@ Use readable plain text.
 For live job searches, use the connected job listings.
 Do not claim a job is verified without checking its source.
 """.strip()
-    )
 
     try:
         result = await external_json(

@@ -752,20 +752,22 @@ For live vacancies, direct users to CareerAI's Find Jobs section.
                 "Accept": "application/json",
             },
             payload={
-                "model": "google/gemma-4-26b-a4b-it:free",
-                "temperature": 0.2,
-                "max_tokens": 2048,
-                "reasoning": {
-                    "enabled": False,
-                },
-                "messages": [
-                    {
-                        "role": "system",
-                        "content": system_prompt,
-                    },
-                    *cleaned,
-                ],
-            },
+    "models": [
+        "meta-llama/llama-3.3-70b-instruct:free",
+        "qwen/qwen3.8-27b:free",
+        "qwen/qwen3-32b:free",
+        "google/gemma-4-26b-a4b-it:free",
+    ],
+    "temperature": 0.2,
+    "max_tokens": 1536,
+    "messages": [
+        {
+            "role": "system",
+            "content": system_prompt,
+        },
+        *cleaned,
+    ],
+},
         )
 
         if not isinstance(result, dict):

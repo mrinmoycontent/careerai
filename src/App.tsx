@@ -453,40 +453,31 @@ function App() {
                       <div className="eyebrow">
                         YOUR STARTING POINT
                       </div>
-                      <h2>Career workspace</h2>
+                      <h2>Your career toolkit</h2>
                     </div>
 
-                    <span className="section-caption">
-                      DEVELOPMENT DATA
-                    </span>
                   </div>
 
                   <div className="metrics-grid">
                     <article className="metric-card metric-dark">
                       <div className="metric-top">
-                        <span>Collected job listings</span>
+                        <span>Job search links</span>
                         <BriefcaseBusiness size={18} />
                       </div>
-
-                      <div className="metric-number">122</div>
-
+                      <div className="metric-number">LIVE</div>
                       <div className="metric-bottom">
-                        <span>Previously collected</span>
-                        <ArrowDownRight size={16} />
+                        <span>Indeed · Naukri · Foundit · Apna · LinkedIn</span>
                       </div>
                     </article>
 
                     <article className="metric-card metric-lime">
                       <div className="metric-top">
-                        <span>Internship candidates</span>
+                        <span>Career tools</span>
                         <GraduationCap size={19} />
                       </div>
-
-                      <div className="metric-number">02</div>
-
+                      <div className="metric-number">TOOLS</div>
                       <div className="metric-bottom">
-                        <span>Previously collected</span>
-                        <ArrowDownRight size={16} />
+                        <span>Resume · Job matching · AI Assistant</span>
                       </div>
                     </article>
                   </div>

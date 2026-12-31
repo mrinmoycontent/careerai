@@ -1299,7 +1299,7 @@ async def get_jobs(
             for job_type in ("full-time", "part-time", "work-from-home")
         ), return_exceptions=True)
         rss_task = collect_google_news_rss(category="walk-in")
-        public_task = collect_public_job_api_search(["walk in interview", "walk in drive"])
+        public_task = collect_public_job_api_search(["walk"])
         youth_batches, rss_result, public_result = await asyncio.gather(
             youth_task, rss_task, public_task, return_exceptions=True
         )

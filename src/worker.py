@@ -7,7 +7,6 @@ from datetime import date, datetime, timezone
 from io import BytesIO
 from typing import Any
 from xml.etree import ElementTree as ET
-from urllib.parse import urlencode
 
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response
@@ -31,20 +30,6 @@ YOUTH4WORK_URL = (
     "https://mcp.youth4work.com/api/v1/public/tools/search_jobs"
 )
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-GOOGLE_NEWS_RSS_QUERIES = [
-    ("walk-in", '"walk-in" Bengaluru jobs hiring when:7d'),
-    ("walk-in", '"walk in" Bangalore recruitment when:7d'),
-    ("walk-in", "Bengaluru walk-in interview vacancies when:7d"),
-    ("walk-in", "Bangalore walk-in drive recruitment when:7d"),
-    ("job", "Bengaluru jobs hiring vacancy recruitment when:7d"),
-    ("job", '"non voice" Bengaluru jobs hiring when:7d'),
-    ("job", '"chat support" Bengaluru jobs hiring when:7d'),
-    ("job", '"KYC analyst" Bengaluru jobs hiring when:7d'),
-    ("job", '"work from home" Bengaluru jobs hiring when:7d'),
-    ("internship", "Bengaluru internship openings hiring when:7d"),
-]
-GOOGLE_NEWS_RSS_BASE = "https://news.google.com/rss/search"
-
 MAX_RESUME_BYTES = 5 * 1024 * 1024
 CACHE_TTL_SECONDS = 300
 
@@ -63,7 +48,6 @@ _jobs_cache: dict[str, Any] = {
     "internship": [],
 }
 
-_rss_cache: dict[str, Any] = {"created": 0, "jobs": []}
 
 
 # ---------------------------------------------------------
@@ -321,36 +305,6 @@ def get_openrouter_key() -> str | None:
 # EXTERNAL API REQUESTS
 # ---------------------------------------------------------
 
-async def external_text(
-    url: str,
-    headers: dict | None = None,
-) -> str:
-    import js
-    from js import Object
-    from pyodide.ffi import to_js
-
-    request_headers = {
-        "Accept": "application/rss+xml, application/xml, text/xml",
-        **(headers or {}),
-    }
-    js_headers = to_js(
-        request_headers,
-        dict_converter=Object.fromEntries,
-    )
-    response = await js.fetch(
-        url,
-        method="GET",
-        headers=js_headers,
-        redirect="follow",
-    )
-    body = await response.text()
-    if not response.ok:
-        raise RuntimeError(
-            f"RSS source returned HTTP {response.status}: {body[:250]}"
-        )
-    return body
-
-
 async def external_json(
     url: str,
     method: str = "GET",
@@ -467,159 +421,25 @@ async def collect_jobs(
     return all_jobs
 
 
-async def collect_google_news_rss() -> list[dict[str, Any]]:
-    """Free Google News RSS searches scoped to Bengaluru; no API key needed."""
-    now = time.time()
-    if now - float(_rss_cache.get("created", 0)) < CACHE_TTL_SECONDS:
-        return list(_rss_cache.get("jobs", []))
-
-    async def read_feed(feed_type: str, query: str) -> list[dict[str, Any]]:
-        params = urlencode({
-            "q": query,
-            "hl": "en-IN",
-            "gl": "IN",
-            "ceid": "IN:en",
-        })
-        try:
-            xml_body = await external_text(
-                f"{GOOGLE_NEWS_RSS_BASE}?{params}",
-                {"User-Agent": "CareerAI RSS reader"},
-            )
-            root = ET.fromstring(xml_body)
-            feed_jobs: dict[str, dict[str, Any]] = {}
-            for entry in root.findall(".//item"):
-                title = entry.findtext("title") or ""
-                description = re.sub(
-                    r"(?s)<[^>]+>", " ",
-                    entry.findtext("description") or "",
-                )
-                description = re.sub(r"\s+", " ", description).strip()
-                combined = f"{title} {description}"
-                link = (entry.findtext("link") or "").strip()
-                if not link:
-                    continue
-
-                # Feed query includes Bengaluru/Bangalore. Do not require the
-                # publisher to repeat the city in the title or short snippet.
-                # Require an actual walk-in/recruitment phrase in the item.
-                # Google News also returns unrelated stories for broad queries.
-                is_walkin = bool(re.search(
-                    r"\bwalk[ -]?in\b|\bwalkin\b",
-                    combined,
-                    re.I,
-                ))
-                is_internship = bool(re.search(
-                    r"\b(internship|intern|trainee)\b",
-                    combined,
-                    re.I,
-                ))
-                if feed_type == "walk-in" and not is_walkin:
-                    continue
-                if feed_type == "internship" and not is_internship:
-                    continue
-                if feed_type == "job" and not re.search(
-                    r"\b(job|jobs|hiring|vacanc(?:y|ies)|recruitment|opening|career)\b",
-                    combined,
-                    re.I,
-                ):
-                    continue
-
-                local_text = combined.lower()
-                has_bengaluru_location = bool(re.search(
-                    r"\b(bengaluru|bangalore)\b|\b560\d{3}\b|"
-                    r"koramangala|dooravaninagar|electronic city|"
-                    r"malleswaram|hebbal|kengeri|sarjapur",
-                    local_text,
-                    re.I,
-                ))
-                known_bengaluru_employer = bool(re.search(
-                    r"indian institute of astrophysics|iia design and analysis engineer|"
-                    r"\biti limited\b.*\b(apprentice|walk)",
-                    combined,
-                    re.I,
-                ))
-                if not (has_bengaluru_location or known_bengaluru_employer):
-                    continue
-
-                raw = {
-                    "id": "google-news-" + link,
-                    "title": title,
-                    "company": "Employer not specified",
-                    "city": "Bengaluru",
-                    "type": (
-                        "Walk-in interview" if is_walkin else
-                        "Internship announcement" if is_internship else
-                        "Job announcement"
-                    ),
-                    "summary": description,
-                    "description": description,
-                    "postedDate": entry.findtext("pubDate") or "",
-                    "url": link,
-                    "skills": "",
-                }
-                normalized = normalize_jobs([raw])
-                if normalized:
-                    item = normalized[0]
-                    publisher = entry.find("source")
-                    publisher_name = (
-                        (publisher.text or "").strip()
-                        if publisher is not None
-                        else ""
-                    )
-                    item["source"] = (
-                        f"Google News RSS · {publisher_name}"
-                        if publisher_name
-                        else "Google News RSS"
-                    )
-                    item["availability_status"] = "unverified"
-                    feed_jobs[item["id"]] = item
-            return list(feed_jobs.values())
-        except Exception:
-            return []
-
-    batches = await asyncio.gather(*(
-        read_feed(feed_type, query)
-        for feed_type, query in GOOGLE_NEWS_RSS_QUERIES
-    ))
-    merged: dict[str, dict[str, Any]] = {}
-    for batch in batches:
-        for item in batch:
-            merged[item["id"]] = item
-
-    jobs = list(merged.values())
-    _rss_cache.update({"created": now, "jobs": jobs})
-    return jobs
-
-
 async def get_all_listings(
     force_refresh: bool = False,
 ) -> list[dict[str, Any]]:
     now = time.time()
-
     cache_is_valid = (
         not force_refresh
-        and now - float(
-            _jobs_cache.get("created", 0)
-        ) < CACHE_TTL_SECONDS
+        and now - float(_jobs_cache.get("created", 0))
+        < CACHE_TTL_SECONDS
     )
 
     if cache_is_valid:
         cached = []
-
         for job_type in JOB_TYPES:
-            cached.extend(
-                _jobs_cache.get(job_type, [])
-            )
-
+            cached.extend(_jobs_cache.get(job_type, []))
         if cached:
-            rss_jobs = await collect_google_news_rss()
-            merged_cached = {item["id"]: item for item in cached}
-            merged_cached.update({item["id"]: item for item in rss_jobs})
-            return list(merged_cached.values())
+            return cached
 
     try:
         collected: dict[str, list[dict[str, Any]]] = {}
-
         page_limits = {
             "full-time": 7,
             "part-time": 5,
@@ -632,7 +452,6 @@ async def get_all_listings(
                 job_type,
                 max_pages=page_limits[job_type],
             )
-
             collected[job_type] = normalize_jobs(raw)
 
         _jobs_cache.update({
@@ -641,29 +460,18 @@ async def get_all_listings(
         })
 
         merged: dict[str, dict[str, Any]] = {}
-
         for job_type in JOB_TYPES:
             for item in collected[job_type]:
                 merged[item["id"]] = item
-
-        rss_jobs = await collect_google_news_rss()
-        for item in rss_jobs:
-            merged[item["id"]] = item
         return list(merged.values())
 
     except Exception as exc:
         cached = []
-
         for job_type in JOB_TYPES:
-            cached.extend(
-                _jobs_cache.get(job_type, [])
-            )
+            cached.extend(_jobs_cache.get(job_type, []))
 
-        rss_jobs = await collect_google_news_rss()
-        if cached or rss_jobs:
-            merged_fallback = {item["id"]: item for item in cached}
-            merged_fallback.update({item["id"]: item for item in rss_jobs})
-            return list(merged_fallback.values())
+        if cached:
+            return cached
 
         raise HTTPException(
             status_code=502,
@@ -853,9 +661,6 @@ async def get_jobs(
     else:
         listings = await get_all_listings()
 
-    if category == "walk-in" or keyword:
-        listings.extend(await collect_google_news_rss())
-
     if keyword:
         variants = job_search_variants(keyword)
         listings = [
@@ -891,8 +696,8 @@ async def get_jobs(
     message = ""
     if category == "walk-in" and total == 0:
         message = (
-            "No Bengaluru walk-in announcements were returned by "
-            "Youth4work or Google News RSS in the current search window."
+            "No Bengaluru walk-in announcements were returned by the "
+            "connected job source. Use the external portal searches below."
         )
     elif keyword and total == 0:
         message = (

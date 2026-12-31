@@ -5,8 +5,6 @@ import {
   ArrowRight,
   BriefcaseBusiness,
   ChartNoAxesCombined,
-  Check,
-  ChevronDown,
   CircleHelp,
   FileSearch,
   FileText,
@@ -106,7 +104,9 @@ function App() {
             <span className="brand-mark-dot" />
           </div>
           <div>
-            <div className="brand-name">career<span>ai.</span></div>
+            <div className="brand-name">
+              career<span>ai.</span>
+            </div>
             <div className="brand-caption">CAREER INTELLIGENCE</div>
           </div>
           <button
@@ -153,17 +153,28 @@ function App() {
 
         <div className="sidebar-bottom">
           <div className="sidebar-note">
-            <div className="note-icon"><Zap size={16} /></div>
+            <div className="note-icon">
+              <Zap size={16} />
+            </div>
             <div>
               <strong>Built for your next move.</strong>
-              <p>Discover opportunities. Understand your skills. Move forward.</p>
+              <p>
+                Discover opportunities. Understand your skills. Move forward.
+              </p>
             </div>
           </div>
-          <button className="nav-item settings-link" onClick={() => setActive("Overview")}>
+
+          <button
+            className="nav-item settings-link"
+            onClick={() => selectSection("Overview")}
+          >
             <Settings2 size={17} />
             <span>Settings</span>
           </button>
-          <div className="sidebar-footer">OPEN SOURCE · BUILT WITH PURPOSE</div>
+
+          <div className="sidebar-footer">
+            OPEN SOURCE · BUILT WITH PURPOSE
+          </div>
         </div>
       </aside>
 
@@ -177,17 +188,20 @@ function App() {
             >
               <Menu size={21} />
             </button>
+
             <div className="breadcrumb">
               <span>CareerAI</span>
               <span className="breadcrumb-separator">/</span>
               <strong>{active}</strong>
             </div>
           </div>
+
           <div className="topbar-right">
             <div className="topbar-status">
               <span className="status-dot" />
               Bengaluru workspace
             </div>
+
             <button
               className="help-button"
               onClick={() => setShowHelp(!showHelp)}
@@ -207,12 +221,19 @@ function App() {
                     <span className="eyebrow-line" />
                     YOUR CAREER, WITH CLARITY
                   </div>
-                  <h1>Make your next move<br /><em>count.</em></h1>
+
+                  <h1>
+                    Make your next move
+                    <br />
+                    <em>count.</em>
+                  </h1>
+
                   <p className="intro-description">
                     A clearer view of your skills, opportunities and the
                     steps that can move your career forward.
                   </p>
                 </div>
+
                 <div className="intro-side">
                   <div className="date-label">YOUR SEARCH REGION</div>
                   <div className="region-label">
@@ -223,13 +244,17 @@ function App() {
               </section>
 
               <section className="search-panel">
-                <div className="search-icon"><Search size={20} /></div>
+                <div className="search-icon">
+                  <Search size={20} />
+                </div>
+
                 <input
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
                   placeholder="What role or skill are you looking for?"
                   aria-label="Search roles and skills"
                 />
+
                 <button
                   onClick={() => selectSection("Find Jobs")}
                   className="search-submit"
@@ -245,7 +270,9 @@ function App() {
                       <div className="eyebrow">YOUR STARTING POINT</div>
                       <h2>Career workspace</h2>
                     </div>
-                    <span className="section-caption">DEVELOPMENT DATA</span>
+                    <span className="section-caption">
+                      DEVELOPMENT DATA
+                    </span>
                   </div>
 
                   <div className="metrics-grid">
@@ -254,7 +281,9 @@ function App() {
                         <span>Collected job listings</span>
                         <BriefcaseBusiness size={18} />
                       </div>
+
                       <div className="metric-number">122</div>
+
                       <div className="metric-bottom">
                         <span>Previously collected</span>
                         <ArrowDownRight size={16} />
@@ -266,7 +295,9 @@ function App() {
                         <span>Internship candidates</span>
                         <GraduationCap size={19} />
                       </div>
+
                       <div className="metric-number">02</div>
+
                       <div className="metric-bottom">
                         <span>Previously collected</span>
                         <ArrowDownRight size={16} />
@@ -279,7 +310,9 @@ function App() {
                       <div className="eyebrow">EXPLORE YOUR OPTIONS</div>
                       <h2>Find your next opportunity</h2>
                     </div>
-                    <span className="section-caption">BENGALURU ONLY</span>
+                    <span className="section-caption">
+                      BENGALURU ONLY
+                    </span>
                   </div>
 
                   <div className="opportunity-list">
@@ -300,13 +333,24 @@ function App() {
                         <div className={`company-symbol ${item.tone}`}>
                           {item.initials}
                         </div>
+
                         <div className="opportunity-copy">
-                          <div className="opportunity-company">{item.company}</div>
-                          <div className="opportunity-role">{item.role}</div>
-                          <div className="opportunity-detail">{item.detail}</div>
+                          <div className="opportunity-company">
+                            {item.company}
+                          </div>
+                          <div className="opportunity-role">
+                            {item.role}
+                          </div>
+                          <div className="opportunity-detail">
+                            {item.detail}
+                          </div>
                         </div>
+
                         <div className="opportunity-type">{item.type}</div>
-                        <ArrowRight size={17} className="opportunity-arrow" />
+                        <ArrowRight
+                          size={17}
+                          className="opportunity-arrow"
+                        />
                       </button>
                     ))}
                   </div>
@@ -317,48 +361,76 @@ function App() {
                     <div className="panel-overline">
                       <FileText size={16} /> CAREER PROFILE
                     </div>
-                    <h2>Your resume<br /><em>is your starting point.</em></h2>
+
+                    <h2>
+                      Your resume
+                      <br />
+                      <em>is your starting point.</em>
+                    </h2>
+
                     <p>
                       Understand your skills and discover where your
                       experience can take you.
                     </p>
+
                     <label className="upload-zone">
                       <Upload size={20} />
-                      <strong>{resumeName || "Choose your resume"}</strong>
+                      <strong>
+                        {resumeName || "Choose your resume"}
+                      </strong>
                       <span>PDF or DOCX · Maximum 5 MB</span>
+
                       <input
                         type="file"
                         accept=".pdf,.docx"
                         onChange={(event) => {
                           const file = event.target.files?.[0];
+
                           if (!file) return;
+
                           if (file.size > 5 * 1024 * 1024) {
-                            alert("Please choose a file smaller than 5 MB.");
+                            alert(
+                              "Please choose a file smaller than 5 MB.",
+                            );
                             event.target.value = "";
                             return;
                           }
+
                           setResumeName(file.name);
                         }}
                       />
                     </label>
+
                     <button
                       className="text-link"
-                      onClick={() => selectSection("Resume Intelligence")}
+                      onClick={() =>
+                        selectSection("Resume Intelligence")
+                      }
                     >
-                      Explore resume intelligence <ArrowRight size={15} />
+                      Explore resume intelligence{" "}
+                      <ArrowRight size={15} />
                     </button>
                   </section>
 
                   <section className="insight-panel">
                     <div className="insight-top">
-                      <div className="insight-icon"><ChartNoAxesCombined size={18} /></div>
+                      <div className="insight-icon">
+                        <ChartNoAxesCombined size={18} />
+                      </div>
                       <span>YOUR CAREER TOOLKIT</span>
                     </div>
-                    <h3>Know what you bring.<br />See what comes next.</h3>
+
+                    <h3>
+                      Know what you bring.
+                      <br />
+                      See what comes next.
+                    </h3>
+
                     <p>
                       Compare your skills with job requirements and
                       identify practical learning gaps.
                     </p>
+
                     <button
                       className="insight-action"
                       onClick={() => selectSection("Job Matching")}
@@ -369,7 +441,9 @@ function App() {
 
                   <div className="privacy-note">
                     <Sparkles size={15} />
-                    <span>Designed around useful opportunities, not noise.</span>
+                    <span>
+                      Designed around useful opportunities, not noise.
+                    </span>
                   </div>
                 </div>
               </section>
@@ -380,7 +454,9 @@ function App() {
                 <span className="eyebrow-line" />
                 CAREERAI WORKSPACE
               </div>
+
               <h1>{active}</h1>
+
               <p className="feature-intro">
                 {active === "Find Jobs"
                   ? "Explore job opportunities within Bengaluru."
@@ -396,7 +472,10 @@ function App() {
               </p>
 
               <div className="feature-notice">
-                <div className="notice-symbol"><Sparkles size={20} /></div>
+                <div className="notice-symbol">
+                  <Sparkles size={20} />
+                </div>
+
                 <div>
                   <h3>Feature integration required</h3>
                   <p>
@@ -407,19 +486,30 @@ function App() {
                 </div>
               </div>
 
-              <button className="back-link" onClick={() => selectSection("Overview")}>
-                <ArrowRight size={16} className="back-arrow" /> Back to overview
+              <button
+                className="back-link"
+                onClick={() => selectSection("Overview")}
+              >
+                <ArrowRight size={16} className="back-arrow" />
+                Back to overview
               </button>
             </section>
           )}
 
           {showHelp && (
             <div className="help-popover">
-              <button onClick={() => setShowHelp(false)} aria-label="Close help">
+              <button
+                onClick={() => setShowHelp(false)}
+                aria-label="Close help"
+              >
                 <X size={16} />
               </button>
+
               <strong>CareerAI help</strong>
-              <p>Explore opportunities, review your skills and prepare your next career move.</p>
+              <p>
+                Explore opportunities, review your skills and prepare
+                your next career move.
+              </p>
             </div>
           )}
 

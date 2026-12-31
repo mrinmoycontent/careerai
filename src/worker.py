@@ -186,6 +186,7 @@ def classify_job(job: dict[str, Any]) -> str:
             "type",
             "summary",
             "description",
+            "matched_query",
         )
     ).lower()
 
@@ -221,9 +222,12 @@ def normalize_jobs(
             city_text,
             re.I,
         ))
+        work_type_text = str(
+            job.get("type") or job.get("employmentType") or ""
+        ).strip().lower()
         is_remote = bool(re.search(
             r"\b(remote|work from home|work-from-home|wfh)\b",
-            city_text,
+            city_text + " " + work_type_text,
             re.I,
         ))
         if not (is_bengaluru or is_remote):
@@ -441,13 +445,21 @@ async def collect_jobs(
             break
 
         for job in results:
+            if not isinstance(job, dict):
+                continue
+
             job_id = str(
                 job.get("id", "") or ""
             ).strip()
 
             if job_id and job_id not in seen_ids:
                 seen_ids.add(job_id)
-                all_jobs.append(job)
+                # Preserve the source query so categories such as walk-in
+                # can be identified even when the public result omits the
+                # summary field which originally matched that query.
+                enriched = dict(job)
+                enriched["matched_query"] = query.strip()
+                all_jobs.append(enriched)
 
         if not data.get("hasMore", False) or not results:
             break

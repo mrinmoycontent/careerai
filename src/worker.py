@@ -459,7 +459,7 @@ async def collect_google_news_rss() -> list[dict[str, Any]]:
                     r"(?s)<[^>]+>", " ",
                     entry.findtext("description") or "",
                 )
-                description = re.sub(r"\\s+", " ", description).strip()
+                description = re.sub(r"\s+", " ", description).strip()
                 combined = f"{title} {description}"
                 link = (entry.findtext("link") or "").strip()
                 if not link:
@@ -468,12 +468,12 @@ async def collect_google_news_rss() -> list[dict[str, Any]]:
                 # Feed query includes Bengaluru/Bangalore. Do not require the
                 # publisher to repeat the city in the title or short snippet.
                 is_walkin = bool(re.search(
-                    r"\\bwalk[ -]?in\\b|walk-in interview|walkin",
+                    r"\bwalk[ -]?in\b|walk-in interview|walkin",
                     combined,
                     re.I,
                 ))
                 is_internship = bool(re.search(
-                    r"\\b(internship|intern|trainee)\\b",
+                    r"\b(internship|intern|trainee)\b",
                     combined,
                     re.I,
                 ))
@@ -482,7 +482,7 @@ async def collect_google_news_rss() -> list[dict[str, Any]]:
                 if feed_type == "internship" and not is_internship:
                     continue
                 if feed_type == "job" and not re.search(
-                    r"\\b(job|jobs|hiring|vacanc(?:y|ies)|recruitment|opening|career)\\b",
+                    r"\b(job|jobs|hiring|vacanc(?:y|ies)|recruitment|opening|career)\b",
                     combined,
                     re.I,
                 ):

@@ -3,8 +3,15 @@
   "name": "careerai",
   "main": "src/worker.py",
   "compatibility_date": "2026-12-31",
-  "compatibility_flags": ["python_workers"],
+  "compatibility_flags": [
+    "python_workers"
+  ],
   "keep_vars": true,
+  "secrets": {
+    "required": [
+      "OPENROUTER_API_KEY"
+    ]
+  },
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",

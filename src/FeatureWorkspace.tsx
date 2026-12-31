@@ -904,16 +904,12 @@ export default function FeatureWorkspace({
                 }`}
               >
                 <strong className="mb-1 block text-xs uppercase tracking-wide opacity-70">
-{message.role === "assistant" ? (
-  <div className="break-words text-sm leading-6">
-    <ReactMarkdown remarkPlugins={[remarkGfm]}>
-      {message.content}
-    </ReactMarkdown>
-  </div>
-) : (
-  <p className="whitespace-pre-wrap break-words">
-    {message.content}
-  </p>
+  {message.role === "user" ? "You" : "CareerAI"}
+</strong>
+
+<p className="whitespace-pre-wrap break-words">
+  {message.content}
+</p>
 )}                </strong>
                 <p className="whitespace-pre-wrap">{message.content}</p>
               </div>

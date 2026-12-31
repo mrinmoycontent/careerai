@@ -84,35 +84,6 @@ const buttonClass =
 const secondaryButtonClass =
   "inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50";
 
-const JOB_SHORTCUTS = [
-  "Non voice",
-  "Chat support",
-  "Email support",
-  "KYC",
-  "Customer support",
-  "Back office",
-  "Process associate",
-  "Data entry",
-  "BPO",
-  "Data analyst",
-  "Work from home",
-  "Remote",
-  "Software developer",
-  "Operations",
-  "Finance",
-  "Sales",
-  "HR",
-];
-
-const INTERNSHIP_SHORTCUTS = [
-  "Software intern",
-  "Data analyst intern",
-  "Python intern",
-  "Marketing intern",
-  "HR intern",
-  "Finance intern",
-];
-
 type ExternalJobSearchLink = {
   label: string;
   href: string;
@@ -369,11 +340,6 @@ export default function FeatureWorkspace({
     void loadJobs("", 1);
   };
 
-  const runShortcut = (term: string) => {
-    setQuery(term);
-    void loadJobs(term, 1);
-  };
-
   const clearResume = () => {
     setResume(null);
     setResumeName("");
@@ -485,11 +451,6 @@ export default function FeatureWorkspace({
 
   const HeadingIcon = headingIcon;
 
-  const shortcuts =
-    section === "Internships"
-      ? INTERNSHIP_SHORTCUTS
-      : JOB_SHORTCUTS;
-
   return (
     <section className="feature-page">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -546,10 +507,6 @@ export default function FeatureWorkspace({
               />
             </div>
 
-            <button className={buttonClass} disabled={jobsLoading}>
-              <Search size={16} /> Search
-            </button>
-
             <button
               type="button"
               className={secondaryButtonClass}
@@ -560,31 +517,6 @@ export default function FeatureWorkspace({
             </button>
           </form>
 
-            <div className="rounded-2xl border border-slate-200 bg-white p-4">
-              <p className="mb-3 text-sm font-semibold text-slate-800">
-                {section === "Internships"
-                  ? "Popular internship searches"
-                  : "Search job categories"}
-              </p>
-
-              <div className="flex flex-wrap gap-2">
-                {shortcuts.map((term) => (
-                  <button
-                    key={term}
-                    type="button"
-                    onClick={() => runShortcut(term)}
-                    disabled={jobsLoading}
-                    className={`rounded-full border px-3 py-2 text-xs font-medium transition ${
-                      query.toLowerCase() === term.toLowerCase()
-                        ? "border-emerald-800 bg-emerald-50 text-emerald-900"
-                        : "border-slate-200 bg-white text-slate-700 hover:border-emerald-700"
-                    }`}
-                  >
-                    {term}
-                  </button>
-                ))}
-              </div>
-            </div>
           <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-slate-600">
             <span>
               {jobsLoading

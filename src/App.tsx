@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { analyzeResume, checkBackend } from "./lib/api";import {
+import { analyzeResume, checkBackend } from "./lib/api";
+import {
   ArrowDownRight,
   ArrowRight,
   BriefcaseBusiness,
@@ -29,8 +30,26 @@ type Section =
   | "Walk-in Interviews"
   | "Resume Intelligence"
   | "Job Matching"
-  | "AI Assistant";
+  | "AI Assistant"
   | "Settings";
+
+type CareerSettings = {
+  location: string;
+  keywords: string;
+  includeRemote: boolean;
+  includeFullTime: boolean;
+  includeInternships: boolean;
+  includeWalkIns: boolean;
+};
+
+const DEFAULT_SETTINGS: CareerSettings = {
+  location: "Bengaluru",
+  keywords: "",
+  includeRemote: true,
+  includeFullTime: true,
+  includeInternships: true,
+  includeWalkIns: true,
+};
 
 const navigation: {
   label: Section;
@@ -73,52 +92,46 @@ const opportunities = [
   },
 ];
 
+function loadSettings(): CareerSettings {
+  try {
+    const saved = localStorage.getItem("careerai.settings.v1");
+
+    if (!saved) {
+      return DEFAULT_SETTINGS;
+    }
+
+    const parsed: unknown = JSON.parse(saved);
+
+    if (typeof parsed !== "object" || parsed === null) {
+      return DEFAULT_SETTINGS;
+    }
+
+    return {
+      ...DEFAULT_SETTINGS,
+      ...(parsed as Partial<CareerSettings>),
+    };
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
 function App() {
   const [active, setActive] = useState<Section>("Overview");
   const [mobileMenu, setMobileMenu] = useState(false);
   const [search, setSearch] = useState("");
   const [resumeName, setResumeName] = useState("");
   const [showHelp, setShowHelp] = useState(false);
-  const [settings, setSettings] = useState<CareerSettings>(() => {
-  try {
-    const saved = localStorage.getItem("careerai.settings.v1");
-    return saved
-      ? { ...DEFAULT_SETTINGS, ...JSON.parse(saved) }
-      : DEFAULT_SETTINGS;
-  } catch {
-    return DEFAULT_SETTINGS;
-  }
-});
-
-const [settingsSaved, setSettingsSaved] = useState(false);
-const [backendChecking, setBackendChecking] = useState(false);
-const [backendMessage, setBackendMessage] = useState("");
-
-const saveSettings = () => {
-  localStorage.setItem("careerai.settings.v1", JSON.stringify(settings));
-  setSettingsSaved(true);
-};
-
-const testBackend = async () => {
-  setBackendChecking(true);
-  setBackendMessage("");
-
-  try {
-    const result = await checkBackend();
-    setBackendMessage(`Connected. Backend status: ${result.status}`);
-  } catch (error) {
-    setBackendMessage(
-      error instanceof Error ? error.message : "Backend connection failed."
-    );
-  } finally {
-    setBackendChecking(false);
-  }
-};
 
   const [resumeResult, setResumeResult] =
     useState<Record<string, unknown> | null>(null);
   const [resumeLoading, setResumeLoading] = useState(false);
   const [resumeError, setResumeError] = useState("");
+
+  const [settings, setSettings] = useState<CareerSettings>(loadSettings);
+  const [settingsMessage, setSettingsMessage] = useState("");
+
+  const [backendChecking, setBackendChecking] = useState(false);
+  const [backendMessage, setBackendMessage] = useState("");
 
   const selectSection = (section: Section) => {
     setActive(section);
@@ -126,6 +139,66 @@ const testBackend = async () => {
   };
 
   const groups = ["WORKSPACE", "DISCOVER", "CAREER TOOLS"];
+
+  const saveSettings = () => {
+    try {
+      localStorage.setItem(
+        "careerai.settings.v1",
+        JSON.stringify(settings)
+      );
+      setSettingsMessage("Your preferences have been saved in this browser.");
+    } catch {
+      setSettingsMessage(
+        "Could not save preferences. Check your browser storage settings."
+      );
+    }
+  };
+
+  const resetSettings = () => {
+    setSettings(DEFAULT_SETTINGS);
+    localStorage.removeItem("careerai.settings.v1");
+    setSettingsMessage("Preferences have been reset.");
+  };
+
+  const testBackend = async () => {
+    setBackendChecking(true);
+    setBackendMessage("");
+
+    try {
+      const result = await checkBackend();
+      setBackendMessage(
+        `Connected successfully. Backend status: ${result.status}`
+      );
+    } catch (error) {
+      setBackendMessage(
+        error instanceof Error
+          ? error.message
+          : "Could not connect to the CareerAI backend."
+      );
+    } finally {
+      setBackendChecking(false);
+    }
+  };
+
+  const handleResumeUpload = async (file: File) => {
+    setResumeName(file.name);
+    setResumeLoading(true);
+    setResumeError("");
+    setResumeResult(null);
+
+    try {
+      const result = await analyzeResume(file);
+      setResumeResult(result);
+    } catch (error) {
+      setResumeError(
+        error instanceof Error
+          ? error.message
+          : "Resume analysis failed. Please try again."
+      );
+    } finally {
+      setResumeLoading(false);
+    }
+  };
 
   return (
     <div className="career-shell">
@@ -209,11 +282,15 @@ const testBackend = async () => {
           </div>
 
           <button
-            className="nav-item settings-link"
-            onClick={() => selectSection("Overview")}
+            className={`nav-item settings-link ${
+              active === "Settings" ? "nav-active" : ""
+            }`}
+            onClick={() => selectSection("Settings")}
+            aria-current={active === "Settings" ? "page" : undefined}
           >
             <Settings2 size={17} />
             <span>Settings</span>
+            {active === "Settings" && <span className="nav-indicator" />}
           </button>
 
           <div className="sidebar-footer">
@@ -434,29 +511,15 @@ const testBackend = async () => {
                       <input
                         type="file"
                         accept=".pdf,.docx"
-                        onChange={async (event) => {
-                          const file = event.target.files?.[0];
+                        disabled={resumeLoading}
+                        onChange={(event) => {
+                          const file = event.currentTarget.files?.[0];
 
-                          if (!file) return;
-
-                          setResumeName(file.name);
-                          setResumeLoading(true);
-                          setResumeError("");
-                          setResumeResult(null);
-
-                          try {
-                            const result = await analyzeResume(file);
-                            setResumeResult(result);
-                          } catch (error) {
-                            setResumeError(
-                              error instanceof Error
-                                ? error.message
-                                : "Resume analysis failed."
-                            );
-                          } finally {
-                            setResumeLoading(false);
-                            event.target.value = "";
+                          if (file) {
+                            void handleResumeUpload(file);
                           }
+
+                          event.currentTarget.value = "";
                         }}
                       />
                     </label>
@@ -533,6 +596,176 @@ const testBackend = async () => {
                 </div>
               </section>
             </>
+          ) : active === "Settings" ? (
+            <section className="feature-page">
+              <div className="eyebrow">
+                <span className="eyebrow-line" />
+                CAREERAI PREFERENCES
+              </div>
+
+              <h1>Settings</h1>
+
+              <p className="feature-intro">
+                Choose the location and opportunity types you want to see.
+              </p>
+
+              <div className="mt-8 max-w-2xl space-y-6">
+                <section className="rounded-2xl border border-slate-200 bg-white p-6">
+                  <h2 className="text-lg font-semibold">Job preferences</h2>
+
+                  <label className="mt-5 block text-sm font-medium">
+                    Preferred location
+                    <input
+                      className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-3"
+                      value={settings.location}
+                      onChange={(event) => {
+                        setSettings({
+                          ...settings,
+                          location: event.target.value,
+                        });
+                        setSettingsMessage("");
+                      }}
+                      placeholder="Bengaluru"
+                    />
+                  </label>
+
+                  <label className="mt-4 block text-sm font-medium">
+                    Preferred roles or skills
+                    <input
+                      className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-3"
+                      value={settings.keywords}
+                      onChange={(event) => {
+                        setSettings({
+                          ...settings,
+                          keywords: event.target.value,
+                        });
+                        setSettingsMessage("");
+                      }}
+                      placeholder="Data Analyst, Python, SQL..."
+                    />
+                  </label>
+
+                  <div className="mt-6 space-y-4">
+                    <label className="flex items-center gap-3 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={settings.includeFullTime}
+                        onChange={(event) => {
+                          setSettings({
+                            ...settings,
+                            includeFullTime: event.target.checked,
+                          });
+                          setSettingsMessage("");
+                        }}
+                      />
+                      Full-time jobs
+                    </label>
+
+                    <label className="flex items-center gap-3 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={settings.includeInternships}
+                        onChange={(event) => {
+                          setSettings({
+                            ...settings,
+                            includeInternships: event.target.checked,
+                          });
+                          setSettingsMessage("");
+                        }}
+                      />
+                      Internships
+                    </label>
+
+                    <label className="flex items-center gap-3 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={settings.includeWalkIns}
+                        onChange={(event) => {
+                          setSettings({
+                            ...settings,
+                            includeWalkIns: event.target.checked,
+                          });
+                          setSettingsMessage("");
+                        }}
+                      />
+                      Walk-in interviews
+                    </label>
+
+                    <label className="flex items-center gap-3 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={settings.includeRemote}
+                        onChange={(event) => {
+                          setSettings({
+                            ...settings,
+                            includeRemote: event.target.checked,
+                          });
+                          setSettingsMessage("");
+                        }}
+                      />
+                      Remote opportunities
+                    </label>
+                  </div>
+
+                  <div className="mt-6 flex flex-wrap gap-3">
+                    <button
+                      type="button"
+                      onClick={saveSettings}
+                      className="rounded-lg bg-slate-900 px-5 py-3 text-sm font-semibold text-white"
+                    >
+                      Save preferences
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={resetSettings}
+                      className="rounded-lg border border-slate-300 px-5 py-3 text-sm font-semibold"
+                    >
+                      Reset
+                    </button>
+                  </div>
+
+                  {settingsMessage && (
+                    <p className="mt-3 text-sm" role="status">
+                      {settingsMessage}
+                    </p>
+                  )}
+                </section>
+
+                <section className="rounded-2xl border border-slate-200 bg-white p-6">
+                  <h2 className="text-lg font-semibold">
+                    Backend connection
+                  </h2>
+
+                  <p className="mt-2 text-sm text-slate-600">
+                    Test whether CareerAI can reach its API.
+                  </p>
+
+                  <button
+                    type="button"
+                    onClick={() => void testBackend()}
+                    disabled={backendChecking}
+                    className="mt-4 rounded-lg border border-slate-300 px-5 py-3 text-sm font-semibold disabled:opacity-50"
+                  >
+                    {backendChecking
+                      ? "Testing connection..."
+                      : "Test backend connection"}
+                  </button>
+
+                  {backendMessage && (
+                    <p className="mt-3 break-words text-sm" role="status">
+                      {backendMessage}
+                    </p>
+                  )}
+                </section>
+
+                <p className="text-sm text-slate-500">
+                  These preferences are saved in this browser. They are not
+                  sent to a server and will not filter job results until the
+                  job-search API is connected to them.
+                </p>
+              </div>
+            </section>
           ) : (
             <section className="feature-page">
               <div className="eyebrow">
@@ -564,9 +797,9 @@ const testBackend = async () => {
                 <div>
                   <h3>Feature integration required</h3>
                   <p>
-                    This screen is a redesigned frontend entry point.
-                    Its live data and actions still need to be connected
-                    to the existing CareerAI API.
+                    This screen is a frontend entry point. Its live data and
+                    actions still need to be connected to the existing
+                    CareerAI API.
                   </p>
                 </div>
               </div>

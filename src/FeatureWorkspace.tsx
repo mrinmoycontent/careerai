@@ -895,21 +895,23 @@ export default function FeatureWorkspace({
             )}
 
             {messages.map((message, index) => (
-              <div
-                key={`${message.role}-${index}`}
-                className={`max-w-[90%] rounded-xl p-3 text-sm ${
-                  message.role === "user"
-                    ? "ml-auto bg-slate-900 text-white"
-                    : "bg-emerald-50 text-slate-800"
-                }`}
-              >
-                <strong className="mb-1 block text-xs uppercase tracking-wide opacity-70">
-  {message.role === "user" ? "You" : "CareerAI"}
-</strong>
+  <div
+    key={`${message.role}-${index}`}
+    className={`max-w-[90%] rounded-xl p-3 text-sm ${
+      message.role === "user"
+        ? "ml-auto bg-slate-900 text-white"
+        : "bg-emerald-50 text-slate-800"
+    }`}
+  >
+    <strong className="mb-1 block text-xs uppercase tracking-wide opacity-70">
+      {message.role === "user" ? "You" : "CareerAI"}
+    </strong>
 
-<p className="whitespace-pre-wrap break-words">
-  {message.content}
-</p>
+    <p className="whitespace-pre-wrap break-words">
+      {message.content}
+    </p>
+  </div>
+))}
 )}                </strong>
                 <p className="whitespace-pre-wrap">{message.content}</p>
               </div>

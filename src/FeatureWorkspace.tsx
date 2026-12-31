@@ -110,6 +110,62 @@ const INTERNSHIP_SHORTCUTS = [
   "Finance intern",
 ];
 
+type ExternalJobSearchLink = {
+  label: string;
+  href: string;
+};
+
+function buildExternalJobSearchLinks(
+  section: WorkspaceSection,
+  query: string,
+): ExternalJobSearchLink[] {
+  const searchTerm = query.trim() || (
+    section === "Internships"
+      ? "internship"
+      : section === "Walk-in Interviews"
+        ? "walk-in interview"
+        : "jobs"
+  );
+  const encoded = encodeURIComponent(searchTerm);
+  const slug = searchTerm.toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "") || "jobs";
+
+  const links: ExternalJobSearchLink[] = [
+    {
+      label: "Indeed",
+      href: `https://in.indeed.com/jobs?q=${encoded}&l=Bengaluru%2C+Karnataka`,
+    },
+    {
+      label: "Naukri",
+      href: `https://www.naukri.com/${slug}-jobs-in-bangalore`,
+    },
+    {
+      label: "Foundit",
+      href: `https://www.foundit.in/search/${slug}-jobs-in-bengaluru-bangalore`,
+    },
+    {
+      label: "Apna",
+      href: `https://www.apna.co/jobs/jobs-in-bengaluru_bangalore?text=${encoded}`,
+    },
+    {
+      label: "LinkedIn",
+      href: `https://in.linkedin.com/jobs/search/?keywords=${encoded}&location=Bengaluru%2C%20Karnataka%2C%20India`,
+    },
+  ];
+
+  if (section === "Internships") {
+    links.push({
+      label: "Internshala",
+      href: "https://internshala.com/internships/internships-in-bangalore/",
+    });
+  }
+
+  return links;
+}
+
+
 function getCategory(section: WorkspaceSection): JobCategory {
   if (section === "Internships") return "internship";
   if (section === "Walk-in Interviews") return "walk-in";
@@ -589,10 +645,35 @@ export default function FeatureWorkspace({
             </div>
           )}
 
+          <div className="rounded-2xl border border-slate-200 bg-white p-5">
+            <div className="eyebrow">MORE JOB SOURCES</div>
+            <h2 className="mt-2 text-lg font-semibold text-slate-900">
+              Search Bengaluru openings on job portals
+            </h2>
+            <p className="mt-1 text-sm text-slate-600">
+              Use the same role or keyword on established job portals. These links
+              open Bengaluru-focused searches; check the original employer listing
+              before applying.
+            </p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              {buildExternalJobSearchLinks(section, query).map((link) => (
+                <a
+                  key={link.label}
+                  href={link.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 transition hover:border-emerald-700 hover:bg-emerald-50"
+                >
+                  {link.label}
+                  <ExternalLink size={14} />
+                </a>
+              ))}
+            </div>
+          </div>
           <p className="text-xs text-slate-500">
-            Listings are retrieved from Youth4work and Google News RSS for Bengaluru.
-            RSS announcements are not employer-verified; always check the original
-            notice before applying or attending.
+            CareerAI's in-app listings are retrieved from Youth4work. Portal links
+            open independent searches and may have their own filters or account
+            requirements.
           </p>
         </div>
       )}

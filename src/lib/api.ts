@@ -1,14 +1,3 @@
-import { useState } from "react";
-import {
-  analyzeResume,
-  chatWithCareerAI,
-  getJobs,
-  matchResume,
-  type CareerJob,
-  type ChatMessage,
-  type JobCategory,
-} from "./lib/api";
-
 const API_BASE = "/api";
 
 type ApiErrorBody = {
@@ -140,7 +129,9 @@ export function getJobs(
     page_size: String(pageSize),
   });
 
-  return request<JobListResponse>(`/jobs?${params.toString()}`);
+  return request<JobListResponse>(
+    `/jobs?${params.toString()}`,
+  );
 }
 
 function validateResume(file: File): void {
@@ -161,8 +152,10 @@ function validateResume(file: File): void {
 
 function resumeForm(file: File): FormData {
   validateResume(file);
+
   const form = new FormData();
   form.append("file", file, file.name);
+
   return form;
 }
 
@@ -203,7 +196,10 @@ export function matchJobs(
     headers: {
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ skills, limit }),
+    body: JSON.stringify({
+      skills,
+      limit,
+    }),
   });
 }
 
@@ -219,6 +215,8 @@ export function chatWithCareerAI(
     headers: {
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ messages }),
+    body: JSON.stringify({
+      messages,
+    }),
   });
 }

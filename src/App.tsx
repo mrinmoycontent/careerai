@@ -79,6 +79,9 @@ function App() {
   const [search, setSearch] = useState("");
   const [resumeName, setResumeName] = useState("");
   const [showHelp, setShowHelp] = useState(false);
+  const [resumeResult, setResumeResult] = useState<Record<string, unknown> | null>(null);
+  const [resumeLoading, setResumeLoading] = useState(false);
+  const [resumeError, setResumeError] = useState("");
 
   const selectSection = (section: Section) => {
     setActive(section);
@@ -384,19 +387,26 @@ function App() {
                         type="file"
                         accept=".pdf,.docx"
                         onChange={(event) => {
-                          const file = event.target.files?.[0];
+                          onChange={async (event) => {
+  const file = event.target.files?.[0];
+  if (!file) return;
 
-                          if (!file) return;
+  setResumeLoading(true);
+  setResumeError("");
+  setResumeResult(null);
 
-                          if (file.size > 5 * 1024 * 1024) {
-                            alert(
-                              "Please choose a file smaller than 5 MB.",
-                            );
-                            event.target.value = "";
-                            return;
-                          }
-
-                          setResumeName(file.name);
+  try {
+    const result = await analyzeResume(file);
+    setResumeResult(result);
+  } catch (error) {
+    setResumeError(
+      error instanceof Error ? error.message : "Resume analysis failed."
+    );
+  } finally {
+    setResumeLoading(false);
+    event.target.value = "";
+  }
+}}
                         }}
                       />
                     </label>

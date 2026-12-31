@@ -925,7 +925,7 @@ async def careerai_chat(payload: dict):
             detail="Send a non-empty messages array",
         )
 
-    cleaned = []
+        cleaned = []
 
     for item in messages[-30:]:
         if (
@@ -947,7 +947,7 @@ async def careerai_chat(payload: dict):
                 "content": content,
             })
 
-       if not cleaned:
+    if not cleaned:
         raise HTTPException(
             status_code=400,
             detail="No valid chat messages supplied",
@@ -958,18 +958,15 @@ You are CareerAI, a reliable and practical career assistant
 for job seekers in India.
 
 Answer the exact question.
-Keep normal answers between 80 and 150 words.
+Keep answers concise and useful.
 Use short paragraphs and simple bullet points.
-Avoid unnecessary tables and lengthy learning plans.
-Never invent job listings, salaries or recruiter requirements.
-Never claim that information is verified without evidence.
+Never invent jobs, salaries or recruiter requirements.
 Prioritize Bengaluru opportunities when relevant.
 Never invent candidate experience or qualifications.
-Use readable plain text with clear headings.
-Do not output escaped Markdown, HTML tags or decorative separators.
+Use readable plain text.
 
-For live job searches, direct users to the Find Jobs feature.
-Do not pretend this chat has access to live job-feed records.
+For live job searches, use the connected job listings.
+Do not claim a job is verified without checking its source.
 """.strip()
     )
 

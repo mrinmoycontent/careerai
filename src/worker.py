@@ -6,6 +6,7 @@ from datetime import date, datetime, timezone
 from io import BytesIO
 from typing import Any
 from xml.etree import ElementTree as ET
+from urllib.parse import urlencode
 
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response
@@ -29,6 +30,12 @@ YOUTH4WORK_URL = (
     "https://mcp.youth4work.com/api/v1/public/tools/search_jobs"
 )
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
+GOOGLE_NEWS_RSS_QUERIES = {
+    "walk-in": "walk in interview Bengaluru when:7d",
+    "job": "Bengaluru jobs hiring vacancy recruitment when:7d",
+    "internship": "Bengaluru internship openings hiring when:7d",
+}
+GOOGLE_NEWS_RSS_BASE = "https://news.google.com/rss/search"
 
 MAX_RESUME_BYTES = 5 * 1024 * 1024
 CACHE_TTL_SECONDS = 300
@@ -47,6 +54,8 @@ _jobs_cache: dict[str, Any] = {
     "work-from-home": [],
     "internship": [],
 }
+
+_rss_cache: dict[str, Any] = {"created": 0, "jobs": []}
 
 
 # ---------------------------------------------------------
@@ -278,10 +287,39 @@ def get_openrouter_key() -> str | None:
 
     return str(value).strip() or None
 
-
 # ---------------------------------------------------------
 # EXTERNAL API REQUESTS
 # ---------------------------------------------------------
+
+async def external_text(
+    url: str,
+    headers: dict | None = None,
+) -> str:
+    import js
+    from js import Object
+    from pyodide.ffi import to_js
+
+    request_headers = {
+        "Accept": "application/rss+xml, application/xml, text/xml",
+        **(headers or {}),
+    }
+    js_headers = to_js(
+        request_headers,
+        dict_converter=Object.fromEntries,
+    )
+    response = await js.fetch(
+        url,
+        method="GET",
+        headers=js_headers,
+        redirect="follow",
+    )
+    body = await response.text()
+    if not response.ok:
+        raise RuntimeError(
+            f"RSS source returned HTTP {response.status}: {body[:250]}"
+        )
+    return body
+
 
 async def external_json(
     url: str,
@@ -391,6 +429,85 @@ async def collect_jobs(
     return all_jobs
 
 
+async def collect_google_news_rss() -> list[dict[str, Any]]:
+    """Free public RSS feed. No Google API key or paid job API is needed."""
+    now = time.time()
+    if now - float(_rss_cache.get("created", 0)) < CACHE_TTL_SECONDS:
+        return list(_rss_cache.get("jobs", []))
+
+    collected: dict[str, dict[str, Any]] = {}
+    for feed_type, query in GOOGLE_NEWS_RSS_QUERIES.items():
+        params = urlencode({
+            "q": query,
+            "hl": "en-IN",
+            "gl": "IN",
+            "ceid": "IN:en",
+        })
+        try:
+            xml_body = await external_text(
+                f"{GOOGLE_NEWS_RSS_BASE}?{params}",
+                {"User-Agent": "CareerAI RSS reader"},
+            )
+            root = ET.fromstring(xml_body)
+            for entry in root.findall(".//item"):
+                title = entry.findtext("title") or ""
+                description = re.sub(
+                    r"(?s)<[^>]+>", " ",
+                    entry.findtext("description") or "",
+                )
+                description = re.sub(r"\s+", " ", description).strip()
+                combined = f"{title} {description}"
+                link = (entry.findtext("link") or "").strip()
+                if not link:
+                    continue
+                if not re.search(r"\b(bengaluru|bangalore)\b", combined, re.I):
+                    continue
+
+                is_walkin = bool(re.search(r"\bwalk[ -]?in\b|walk-in interview", combined, re.I))
+                is_internship = bool(re.search(r"\b(internship|intern|trainee)\b", combined, re.I))
+                if feed_type == "walk-in" and not is_walkin:
+                    continue
+                if feed_type == "internship" and not is_internship:
+                    continue
+                if feed_type == "job" and not re.search(
+                    r"\b(job|jobs|hiring|vacanc(?:y|ies)|recruitment|opening|career)\b",
+                    combined,
+                    re.I,
+                ):
+                    continue
+
+                raw = {
+                    "id": "google-news-" + link,
+                    "title": title,
+                    "company": "Employer not specified",
+                    "city": "Bengaluru",
+                    "type": (
+                        "Walk-in interview" if is_walkin else
+                        "Internship announcement" if is_internship else
+                        "Job announcement"
+                    ),
+                    "summary": description,
+                    "description": description,
+                    "postedDate": entry.findtext("pubDate") or "",
+                    "url": link,
+                    "skills": "",
+                }
+                normalized = normalize_jobs([raw])
+                if normalized:
+                    item = normalized[0]
+                    item["source"] = "Google News RSS"
+                    item["availability_status"] = "unverified"
+                    collected[item["id"]] = item
+        except Exception:
+            # A temporary RSS fetch error should not block Youth4work results
+            # or the other Google News searches.
+            continue
+
+    jobs = list(collected.values())
+    _rss_cache.update({"created": now, "jobs": jobs})
+    return jobs
+
+
 async def get_all_listings(
     force_refresh: bool = False,
 ) -> list[dict[str, Any]]:
@@ -412,7 +529,10 @@ async def get_all_listings(
             )
 
         if cached:
-            return cached
+            rss_jobs = await collect_google_news_rss()
+            merged_cached = {item["id"]: item for item in cached}
+            merged_cached.update({item["id"]: item for item in rss_jobs})
+            return list(merged_cached.values())
 
     try:
         collected: dict[str, list[dict[str, Any]]] = {}
@@ -443,6 +563,9 @@ async def get_all_listings(
             for item in collected[job_type]:
                 merged[item["id"]] = item
 
+        rss_jobs = await collect_google_news_rss()
+        for item in rss_jobs:
+            merged[item["id"]] = item
         return list(merged.values())
 
     except Exception as exc:
@@ -453,8 +576,11 @@ async def get_all_listings(
                 _jobs_cache.get(job_type, [])
             )
 
-        if cached:
-            return cached
+        rss_jobs = await collect_google_news_rss()
+        if cached or rss_jobs:
+            merged_fallback = {item["id"]: item for item in cached}
+            merged_fallback.update({item["id"]: item for item in rss_jobs})
+            return list(merged_fallback.values())
 
         raise HTTPException(
             status_code=502,
@@ -540,6 +666,18 @@ async def get_jobs(
 
     else:
         listings = await get_all_listings()
+
+    if category == "walk-in" or keyword:
+        listings.extend(await collect_google_news_rss())
+
+    if keyword:
+        keyword_lower = keyword.lower()
+        listings = [
+            item for item in listings
+            if keyword_lower in " ".join(str(item.get(key, "")) for key in (
+                "title", "company", "location", "skills", "source"
+            )).lower()
+        ]
 
     if category == "job":
         listings = [
@@ -672,181 +810,122 @@ class MatchRequest(BaseModel):
     limit: int = Field(default=10, ge=1, le=50)
 
 
-@app.post("/api/chat")
-async def careerai_chat(payload: dict):
-    api_key = get_openrouter_key()
+@app.post("/api/jobs/match")
+async def jobs_match(payload: MatchRequest):
+    listings = await get_all_listings()
 
-    if not api_key:
-        raise HTTPException(
-            status_code=503,
-            detail="OPENROUTER_API_KEY is not configured.",
+    results = match_resume_to_jobs(
+        payload.skills,
+        listings,
+        payload.limit,
+    )
+
+    return {
+        "location": "Bengaluru",
+        "total_matches": len(results),
+        "results": results,
+    }
+
+
+# ---------------------------------------------------------
+# RESUME TEXT EXTRACTION
+# ---------------------------------------------------------
+
+def extract_docx_text(content: bytes) -> str:
+    with zipfile.ZipFile(
+        BytesIO(content)
+    ) as archive:
+        xml_data = archive.read(
+            "word/document.xml"
         )
 
-    messages = payload.get("messages")
+    root = ET.fromstring(xml_data)
 
-    if (
-        not messages
-        and isinstance(payload.get("message"), str)
-    ):
-        messages = [
-            {
-                "role": "user",
-                "content": payload["message"],
-            }
-        ]
+    ns = {
+        "w": (
+            "http://schemas.openxmlformats.org/"
+            "wordprocessingml/2006/main"
+        )
+    }
 
-    if not isinstance(messages, list) or not messages:
-        raise HTTPException(
-            status_code=400,
-            detail="Send a non-empty messages array.",
+    paragraphs = []
+
+    for paragraph in root.findall(".//w:p", ns):
+        paragraph_text = "".join(
+            node.text or ""
+            for node in paragraph.findall(
+                ".//w:t",
+                ns,
+            )
         )
 
-    cleaned = []
+        if paragraph_text.strip():
+            paragraphs.append(paragraph_text)
 
-    for item in messages[-30:]:
-        if (
-            not isinstance(item, dict)
-            or item.get("role") not in {"user", "assistant"}
-        ):
-            continue
+    return "\n".join(paragraphs)
 
-        content = str(
-            item.get("content", "")
-        )[:8000].strip()
 
-        if content:
-            cleaned.append({
-                "role": item["role"],
-                "content": content,
-            })
+def extract_resume_text(
+    filename: str,
+    content: bytes,
+) -> str:
+    lower = filename.lower()
 
-    if not cleaned or not any(
-        item["role"] == "user"
-        for item in cleaned
-    ):
-        raise HTTPException(
-            status_code=400,
-            detail="Send at least one valid user message.",
+    if lower.endswith(".pdf"):
+        reader = PdfReader(BytesIO(content))
+
+        return "\n".join(
+            page.extract_text() or ""
+            for page in reader.pages
         )
 
-    system_prompt = """
-You are CareerAI, a practical career assistant
-for job seekers in India.
+    if lower.endswith(".docx"):
+        return extract_docx_text(content)
 
-Answer the exact question.
-Use clear, beginner-friendly language.
-Prioritize Bengaluru opportunities when relevant.
-Give practical career, resume and interview guidance.
-Never invent job vacancies, salaries or interview dates.
-Never claim a job is verified without checking its source.
-Do not invent qualifications or candidate experience.
-For live vacancies, direct users to CareerAI's Find Jobs section.
-""".strip()
+    raise HTTPException(
+        status_code=415,
+        detail="Only PDF and DOCX resumes are supported",
+    )
+
+
+async def process_resume(
+    file: UploadFile,
+) -> tuple[str, str, dict[str, list[str]]]:
+    filename = file.filename or "resume"
 
     try:
-        result = await external_json(
-            OPENROUTER_URL,
-            method="POST",
-            headers={
-                "Authorization": f"Bearer {api_key}",
-                "Accept": "application/json",
-            },
-                      payload={
-                "models": [
-                    "meta-llama/llama-3.3-70b-instruct:free",
-                    "qwen/qwen3.8-27b:free",
-                    "qwen/qwen3-32b:free",
-                ],
-                "temperature": 0.2,
-                "max_tokens": 1536,
-                "messages": [
-                    {
-                        "role": "system",
-                        "content": system_prompt,
-                    },
-                    *cleaned,
-                ],
-            },
+        content = await file.read()
+    finally:
+        await file.close()
+
+    if not content:
+        raise HTTPException(
+            status_code=400,
+            detail="The selected resume is empty",
         )
 
-        if not isinstance(result, dict):
-            raise RuntimeError(
-                "Invalid response format from OpenRouter."
-            )
+    if len(content) > MAX_RESUME_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail="Resume exceeds the 5 MB limit",
+        )
 
-        api_error = result.get("error")
-
-        if api_error:
-            raise RuntimeError(
-                "OpenRouter error: "
-                + str(api_error)[:400]
-            )
-
-        choices = result.get("choices") or []
-
-        if not choices:
-            raise RuntimeError(
-                "OpenRouter returned no response choices. "
-                + json.dumps({
-                    "model": result.get("model"),
-                    "provider": result.get("provider"),
-                    "id": result.get("id"),
-                })
-            )
-
-        choice = choices[0]
-
-        if choice.get("error"):
-            raise RuntimeError(
-                "Model generation error: "
-                + str(choice["error"])[:400]
-            )
-
-        message = choice.get("message") or {}
-        content = message.get("content")
-
-        if isinstance(content, str):
-            answer = content.strip()
-
-        elif isinstance(content, list):
-            answer = "\n".join(
-                part.get("text", "")
-                for part in content
-                if isinstance(part, dict)
-                and isinstance(part.get("text"), str)
-            ).strip()
-
-        else:
-            answer = ""
-
-        if not answer:
-            diagnostic = {
-                "model": result.get("model"),
-                "provider": result.get("provider"),
-                "generation_id": result.get("id"),
-                "finish_reason": choice.get("finish_reason"),
-                "usage": result.get("usage"),
-            }
-
-            raise RuntimeError(
-                "Model returned no visible text: "
-                + json.dumps(diagnostic, ensure_ascii=True)
-            )
-
-        return {
-            "status": "success",
-            "model": result.get("model"),
-            "reply": answer,
-        }
-
+    try:
+        resume_text = extract_resume_text(
+            filename,
+            content,
+        )
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(
-            status_code=502,
+            status_code=422,
             detail=(
-                "CareerAI AI service error: "
-                + str(exc)[:900]
+                "Could not read this resume: "
+                f"{str(exc)[:200]}"
             ),
         ) from exc
+
     if not resume_text.strip():
         raise HTTPException(
             status_code=422,
@@ -956,77 +1035,36 @@ async def health():
 @app.post("/api/chat")
 async def careerai_chat(payload: dict):
     api_key = get_openrouter_key()
-
     if not api_key:
         raise HTTPException(
             status_code=503,
-            detail=(
-                "The Worker cannot access the "
-                "OPENROUTER_API_KEY binding."
-            ),
+            detail="OPENROUTER_API_KEY is not available in the Cloudflare Worker.",
         )
 
     messages = payload.get("messages")
-
-    if (
-        not messages
-        and isinstance(payload.get("message"), str)
-    ):
-        messages = [
-            {
-                "role": "user",
-                "content": payload["message"],
-            }
-        ]
-
+    if not messages and isinstance(payload.get("message"), str):
+        messages = [{"role": "user", "content": payload["message"]}]
     if not isinstance(messages, list) or not messages:
-        raise HTTPException(
-            status_code=400,
-            detail="Send a non-empty messages array",
-        )
+        raise HTTPException(status_code=400, detail="Send a non-empty messages array.")
 
     cleaned = []
-
-    for item in messages[-30:]:
-        if (
-            not isinstance(item, dict)
-            or item.get("role") not in {
-                "user",
-                "assistant",
-            }
-        ):
+    for item in messages[-24:]:
+        if not isinstance(item, dict) or item.get("role") not in {"user", "assistant"}:
             continue
-
-        content = str(
-            item.get("content", "")
-        )[:8000].strip()
-
+        content = str(item.get("content", ""))[:6000].strip()
         if content:
-            cleaned.append({
-                "role": item["role"],
-                "content": content,
-            })
-
-    if not cleaned:
-        raise HTTPException(
-            status_code=400,
-            detail="No valid chat messages supplied",
-        )
+            cleaned.append({"role": item["role"], "content": content})
+    if not cleaned or not any(item["role"] == "user" for item in cleaned):
+        raise HTTPException(status_code=400, detail="Send at least one valid user message.")
 
     system_prompt = """
-You are CareerAI, a reliable and practical career assistant
-for job seekers in India.
-
-Answer the exact question.
-Keep answers concise and useful.
-Use short paragraphs and simple bullet points.
-Never invent jobs, salaries or recruiter requirements.
+You are CareerAI, a practical career assistant for job seekers in India.
+Answer the user's exact question in clear, beginner-friendly language.
 Prioritize Bengaluru opportunities when relevant.
-Never invent candidate experience or qualifications.
-Use readable plain text.
-
-For live job searches, use the connected job listings.
-Do not claim a job is verified without checking its source.
+Give actionable resume, interview, job-search and career guidance.
+Never invent live vacancies, employers, salaries, interview dates or recruiter requirements.
+Be transparent when information needs to be verified.
+For current vacancies, guide the user to CareerAI's Find Jobs section.
 """.strip()
 
     try:
@@ -1038,57 +1076,54 @@ Do not claim a job is verified without checking its source.
                 "Accept": "application/json",
             },
             payload={
+                # openrouter/free routes only to currently available free models.
                 "model": "openrouter/free",
-                "temperature": 0.25,
-                "max_tokens": 750,
+                "max_tokens": 2048,
                 "messages": [
-                    {
-                        "role": "system",
-                        "content": system_prompt,
-                    },
+                    {"role": "system", "content": system_prompt},
                     *cleaned,
                 ],
             },
         )
-
-        choices = result.get("choices", [])
-
-        if not choices:
-            raise RuntimeError(
-                "OpenRouter returned no response choices"
-            )
-
-        answer = (
-            choices[0]
-            .get("message", {})
-            .get("content")
-        )
-
-        if (
-            not isinstance(answer, str)
-            or not answer.strip()
-        ):
-            raise RuntimeError(
-                "OpenRouter returned an empty AI response"
-            )
-
-        return {
-            "status": "success",
-            "model": result.get("model"),
-            "reply": answer,
-        }
-
     except Exception as exc:
         raise HTTPException(
             status_code=502,
-            detail=(
-                "AI service error: "
-                f"{str(exc)[:250]}"
-            ),
+            detail=f"Free AI request failed: {str(exc)[:500]}",
         ) from exc
 
+    choices = result.get("choices", []) if isinstance(result, dict) else []
+    if not choices or not isinstance(choices[0], dict):
+        raise HTTPException(
+            status_code=502,
+            detail="The free AI router returned no answer. Please retry shortly.",
+        )
 
-# ---------------------------------------------------------
+    choice = choices[0]
+    message = choice.get("message") or {}
+    answer = message.get("content")
+    if isinstance(answer, list):
+        answer = "\\n".join(
+            part.get("text", "")
+            for part in answer
+            if isinstance(part, dict) and isinstance(part.get("text"), str)
+        )
+    if not isinstance(answer, str) or not answer.strip():
+        finish_reason = choice.get("finish_reason") or "not provided"
+        raise HTTPException(
+            status_code=502,
+            detail=(
+                "The free AI model returned an empty answer "
+                f"(finish reason: {finish_reason}). No paid model is used."
+            ),
+        )
+
+    return {
+        "status": "success",
+        "model": result.get("model") or "openrouter/free",
+        "reply": answer.strip(),
+    }
+
+
 # CLOUDFLARE STATIC FRONTEND
 # ---------------------------------------------------------
 

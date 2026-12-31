@@ -12,6 +12,9 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from pypdf import PdfReader
 
+# Read Cloudflare Worker bindings directly.
+from workers import env as cf_env
+
 
 app = FastAPI(
     title="CareerAI API",
@@ -19,7 +22,7 @@ app = FastAPI(
         "Bengaluru job discovery, resume intelligence, "
         "job matching and AI career assistance"
     ),
-    version="1.1.0",
+    version="1.2.0",
 )
 
 YOUTH4WORK_URL = (
@@ -250,6 +253,30 @@ def normalize_jobs(
         })
 
     return normalized
+
+
+# ---------------------------------------------------------
+# CLOUDFLARE WORKER SECRET
+# ---------------------------------------------------------
+
+def get_openrouter_key() -> str | None:
+    """
+    Read the deployed Worker secret through Cloudflare's
+    Python Workers environment binding.
+    """
+    try:
+        value = getattr(
+            cf_env,
+            "OPENROUTER_API_KEY",
+            None,
+        )
+    except Exception:
+        return None
+
+    if not value:
+        return None
+
+    return str(value).strip() or None
 
 
 # ---------------------------------------------------------
@@ -837,40 +864,12 @@ async def resume_match(
 
 
 # ---------------------------------------------------------
-# CLOUDFLARE ENVIRONMENT AND OPENROUTER
+# HEALTH CHECK
 # ---------------------------------------------------------
 
-def get_worker_env(request: Request):
-    return request.scope.get("env")
-
-
-def get_openrouter_key(request: Request) -> str | None:
-    env = get_worker_env(request)
-
-    if env is None:
-        return None
-
-    try:
-        value = getattr(
-            env,
-            "OPENROUTER_API_KEY",
-            None,
-        )
-    except Exception:
-        value = None
-
-    if not value and isinstance(env, dict):
-        value = env.get("OPENROUTER_API_KEY")
-
-    if not value:
-        return None
-
-    return str(value).strip() or None
-
-
 @app.get("/api/health")
-async def health(request: Request):
-    api_key = get_openrouter_key(request)
+async def health():
+    api_key = get_openrouter_key()
 
     return {
         "status": "healthy",
@@ -886,17 +885,14 @@ async def health(request: Request):
 # ---------------------------------------------------------
 
 @app.post("/api/chat")
-async def careerai_chat(
-    payload: dict,
-    request: Request,
-):
-    api_key = get_openrouter_key(request)
+async def careerai_chat(payload: dict):
+    api_key = get_openrouter_key()
 
     if not api_key:
         raise HTTPException(
             status_code=503,
             detail=(
-                "The deployed Worker cannot read the "
+                "The Worker cannot access the "
                 "OPENROUTER_API_KEY binding."
             ),
         )
@@ -1030,17 +1026,10 @@ async def serve_frontend(
             detail="API endpoint not found",
         )
 
-    env = get_worker_env(request)
-
-    if env is None:
-        raise HTTPException(
-            status_code=500,
-            detail="Cloudflare Worker environment unavailable",
-        )
-
+    worker_env = request.scope["env"]
     target_path = path or "index.html"
 
-    asset_response = await env.ASSETS.fetch(
+    asset_response = await worker_env.ASSETS.fetch(
         f"https://assets.local/{target_path}"
     )
 
@@ -1048,7 +1037,7 @@ async def serve_frontend(
         asset_response.status == 404
         and target_path != "index.html"
     ):
-        asset_response = await env.ASSETS.fetch(
+        asset_response = await worker_env.ASSETS.fetch(
             "https://assets.local/index.html"
         )
 

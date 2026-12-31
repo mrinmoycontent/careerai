@@ -290,6 +290,7 @@ async def external_json(
     headers: dict | None = None,
 ) -> dict:
     import js
+    from js import Object
     from pyodide.ffi import to_js
 
     request_headers = {
@@ -297,26 +298,22 @@ async def external_json(
         **(headers or {}),
     }
 
-    options: dict[str, Any] = {
+    if payload is not None:
+        request_headers["Content-Type"] = "application/json"
+
+    # Explicitly convert Python headers into a JavaScript object.
+    js_headers = Object.fromEntries(to_js(request_headers))
+
+    fetch_options = {
         "method": method,
-        "headers": request_headers,
-        "redirect": "follow",
+        "headers": js_headers,
+        "redirect": "error",
     }
 
     if payload is not None:
-        options["headers"]["Content-Type"] = (
-            "application/json"
-        )
-        options["body"] = json.dumps(payload)
+        fetch_options["body"] = json.dumps(payload)
 
-    response = await js.fetch(
-        url,
-        to_js(
-            options,
-            dict_converter=js.Object.fromEntries,
-        ),
-    )
-
+    response = await js.fetch(url, **fetch_options)
     body = await response.text()
 
     if not response.ok:
@@ -331,7 +328,6 @@ async def external_json(
         raise RuntimeError(
             "External service returned invalid JSON"
         ) from exc
-
 
 # ---------------------------------------------------------
 # YOUTH4WORK JOB COLLECTION

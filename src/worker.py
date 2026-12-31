@@ -489,48 +489,37 @@ async def collect_google_news_rss(
     cached_entry = cache_entries.get(cache_key, {})
     cached_jobs = list(cached_entry.get("jobs", []))
     cache_age = now - float(cached_entry.get("created", 0))
+    cached_empty = bool(cached_entry.get("empty", False))
 
     if cached_jobs and cache_age < CACHE_TTL_SECONDS:
         return cached_jobs
-
-    queries = list(GOOGLE_NEWS_RSS_QUERIES)
+    if cached_empty and cache_age < 45:
+        return []
 
     if category == "walk-in":
+        queries = [
+            (feed_type, query)
+            for feed_type, query in GOOGLE_NEWS_RSS_QUERIES
+            if feed_type == "walk-in"
+        ]
         queries.extend([
             ("walk-in", 'Bangalore "walk-in" drive recruitment when:7d'),
             ("walk-in", 'Bengaluru "walk in" interview jobs when:7d'),
-            ("walk-in", 'Bangalore walkin interview vacancies when:7d'),
-            ("walk-in", '"walk-in interview" Bangalore hiring when:14d'),
         ])
-
-    if clean_search:
-        search_terms = job_search_variants(clean_search)
-        feed_type = "walk-in" if category == "walk-in" else (
-            "internship" if category == "internship" else "job"
-        )
-        for term in search_terms[:8]:
-            if feed_type == "walk-in":
-                queries.extend([
-                    (
-                        feed_type,
-                        f'"{term}" Bengaluru walk-in interview when:14d',
-                    ),
-                    (
-                        feed_type,
-                        f'"{term}" Bangalore walk-in hiring when:14d',
-                    ),
-                ])
-            else:
-                queries.extend([
-                    (
-                        feed_type,
-                        f'"{term}" Bengaluru jobs hiring when:14d',
-                    ),
-                    (
-                        feed_type,
-                        f'"{term}" Bangalore vacancies recruitment when:14d',
-                    ),
-                ])
+    elif clean_search:
+        feed_type = "internship" if category == "internship" else "job"
+        variants = job_search_variants(clean_search)
+        # Keep the exact phrase plus one high-value synonym; do not issue
+        # dozens of network requests for one search-box click.
+        terms = list(dict.fromkeys([clean_search, *variants[1:2]]))
+        queries = []
+        for term in terms:
+            queries.extend([
+                (feed_type, f'"{term}" Bengaluru jobs hiring when:14d'),
+                (feed_type, f'"{term}" Bangalore vacancies recruitment when:14d'),
+            ])
+    else:
+        queries = list(GOOGLE_NEWS_RSS_QUERIES)
 
     unique_queries: dict[str, str] = {}
     for feed_type, query in queries:
@@ -718,6 +707,11 @@ async def collect_google_news_rss(
     if cached_jobs and cache_age < 86400:
         return cached_jobs
 
+    cache_entries[cache_key] = {
+        "created": now,
+        "jobs": [],
+        "empty": True,
+    }
     return []
 
 async def get_all_listings(
@@ -750,19 +744,23 @@ async def get_all_listings(
         collected: dict[str, list[dict[str, Any]]] = {}
 
         page_limits = {
-            "full-time": 7,
-            "part-time": 5,
-            "work-from-home": 5,
-            "internship": 10,
+            "full-time": 4,
+            "part-time": 2,
+            "work-from-home": 2,
+            "internship": 4,
         }
 
-        for job_type in JOB_TYPES:
-            raw = await collect_jobs(
-                job_type,
-                max_pages=page_limits[job_type],
-            )
+        batches = await asyncio.gather(*(
+            collect_jobs(job_type, max_pages=page_limits[job_type])
+            for job_type in JOB_TYPES
+        ), return_exceptions=True)
 
-            collected[job_type] = normalize_jobs(raw)
+        for job_type, raw in zip(JOB_TYPES, batches):
+            collected[job_type] = (
+                normalize_jobs(raw)
+                if isinstance(raw, list)
+                else []
+            )
 
         _jobs_cache.update({
             "created": now,
@@ -945,10 +943,11 @@ async def get_jobs(
             source_types = list(JOB_TYPES)
 
         variants = job_search_variants(keyword)
+        search_terms = list(dict.fromkeys([keyword, *variants[1:2]]))
         searches = [
             (job_type, term)
             for job_type in source_types
-            for term in variants
+            for term in search_terms
         ]
         batches = await asyncio.gather(*(
             collect_jobs(job_type, max_pages=1, query=term)
@@ -973,13 +972,12 @@ async def get_jobs(
 
     elif category == "walk-in":
         searches = [
-            (job_type, term)
+            (job_type, "walk-in")
             for job_type in (
                 "full-time",
                 "part-time",
                 "work-from-home",
             )
-            for term in ("walk-in", "walk in", "walkin")
         ]
         batches = await asyncio.gather(*(
             collect_jobs(job_type, max_pages=2, query=term)

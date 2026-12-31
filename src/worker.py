@@ -751,23 +751,22 @@ For live vacancies, direct users to CareerAI's Find Jobs section.
                 "Authorization": f"Bearer {api_key}",
                 "Accept": "application/json",
             },
-            payload={
-    "models": [
-        "meta-llama/llama-3.3-70b-instruct:free",
-        "qwen/qwen3.8-27b:free",
-        "qwen/qwen3-32b:free",
-        "google/gemma-4-26b-a4b-it:free",
-    ],
-    "temperature": 0.2,
-    "max_tokens": 1536,
-    "messages": [
-        {
-            "role": "system",
-            "content": system_prompt,
-        },
-        *cleaned,
-    ],
-},
+                      payload={
+                "models": [
+                    "meta-llama/llama-3.3-70b-instruct:free",
+                    "qwen/qwen3.8-27b:free",
+                    "qwen/qwen3-32b:free",
+                ],
+                "temperature": 0.2,
+                "max_tokens": 1536,
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": system_prompt,
+                    },
+                    *cleaned,
+                ],
+            },
         )
 
         if not isinstance(result, dict):

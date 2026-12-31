@@ -645,36 +645,45 @@ export default function FeatureWorkspace({
             </div>
           )}
 
-          <div className="rounded-2xl border border-slate-200 bg-white p-5">
-            <div className="eyebrow">MORE JOB SOURCES</div>
-            <h2 className="mt-2 text-lg font-semibold text-slate-900">
-              Search Bengaluru openings on job portals
-            </h2>
-            <p className="mt-1 text-sm text-slate-600">
-              Use the same role or keyword on established job portals. These links
-              open Bengaluru-focused searches; check the original employer listing
-              before applying.
-            </p>
-            <div className="mt-4 flex flex-wrap gap-2">
-              {buildExternalJobSearchLinks(section, query).map((link) => (
-                <a
-                  key={link.label}
-                  href={link.href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 transition hover:border-emerald-700 hover:bg-emerald-50"
-                >
-                  {link.label}
-                  <ExternalLink size={14} />
-                </a>
-              ))}
+          {!jobsLoading && !jobError && jobs.length === 0 && (
+            <div className="space-y-3">
+                        <div className="rounded-2xl border border-slate-200 bg-white p-5">
+                          <div className="eyebrow">MORE JOB SOURCES</div>
+                          <h2 className="mt-2 text-lg font-semibold text-slate-900">
+                            Search Bengaluru openings on job portals
+                          </h2>
+                          <p className="mt-1 text-sm text-slate-600">
+                            Use the same role or keyword on established job portals. These links
+                            open Bengaluru-focused searches; check the original employer listing
+                            before applying.
+                          </p>
+                          <div className="mt-4 flex flex-wrap gap-2">
+                            {buildExternalJobSearchLinks(section, query).map((link) => (
+                              <a
+                                key={link.label}
+                                href={link.href}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 transition hover:border-emerald-700 hover:bg-emerald-50"
+                              >
+                                {link.label}
+                                <ExternalLink size={14} />
+                              </a>
+                            ))}
+                          </div>
+                        </div>
+                        <p className="text-xs text-slate-500">
+                          CareerAI's in-app listings are retrieved from Youth4work. Portal links
+                          open independent searches and may have their own filters or account
+                          requirements.
+                        </p>
+              <p className="text-xs text-slate-500">
+                CareerAI checks its in-app Youth4work and Google News RSS sources
+                first. These portal searches are only a backup when no listings
+                are returned inside CareerAI.
+              </p>
             </div>
-          </div>
-          <p className="text-xs text-slate-500">
-            CareerAI's in-app listings are retrieved from Youth4work. Portal links
-            open independent searches and may have their own filters or account
-            requirements.
-          </p>
+          )}
         </div>
       )}
 

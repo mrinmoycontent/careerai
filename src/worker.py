@@ -32,10 +32,10 @@ YOUTH4WORK_URL = (
 )
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 GOOGLE_NEWS_RSS_QUERIES = [
-    ("walk-in", "Bengaluru walk-in interview when:7d"),
-    ("walk-in", "Bangalore walkin interview when:7d"),
-    ("walk-in", "Bangalore walk-in drive when:7d"),
-    ("walk-in", "Bengaluru walk-in jobs when:7d"),
+    ("walk-in", '"walk-in" Bengaluru jobs hiring when:7d'),
+    ("walk-in", '"walk in" Bangalore recruitment when:7d'),
+    ("walk-in", "Bengaluru walk-in interview vacancies when:7d"),
+    ("walk-in", "Bangalore walk-in drive recruitment when:7d"),
     ("job", "Bengaluru jobs hiring vacancy recruitment when:7d"),
     ("internship", "Bengaluru internship openings hiring when:7d"),
 ]
@@ -467,18 +467,13 @@ async def collect_google_news_rss() -> list[dict[str, Any]]:
 
                 # Feed query includes Bengaluru/Bangalore. Do not require the
                 # publisher to repeat the city in the title or short snippet.
-                # Every result from a Bengaluru walk-in-specific
-                # Google News query is treated as a walk-in announcement.
-                # Google News query relevance supplies the category; the item
-                # remains marked unverified until checked at the publisher.
-                is_walkin = (
-                    feed_type == "walk-in"
-                    or bool(re.search(
-                        r"\bwalk[ -]?in\b|walk-in interview|walkin",
-                        combined,
-                        re.I,
-                    ))
-                )
+                # Require an actual walk-in/recruitment phrase in the item.
+                # Google News also returns unrelated stories for broad queries.
+                is_walkin = bool(re.search(
+                    r"\bwalk[ -]?in\b|\bwalkin\b",
+                    combined,
+                    re.I,
+                ))
                 is_internship = bool(re.search(
                     r"\b(internship|intern|trainee)\b",
                     combined,
@@ -493,6 +488,23 @@ async def collect_google_news_rss() -> list[dict[str, Any]]:
                     combined,
                     re.I,
                 ):
+                    continue
+
+                local_text = combined.lower()
+                has_bengaluru_location = bool(re.search(
+                    r"\\b(bengaluru|bangalore)\\b|560\\d{3}|"
+                    r"koramangala|dooravaninagar|electronic city|"
+                    r"malleswaram|hebbal|kengeri|sarjapur",
+                    local_text,
+                    re.I,
+                ))
+                known_bengaluru_employer = bool(re.search(
+                    r"indian institute of astrophysics|iia design and analysis engineer|"
+                    r"\\biti limited\\b.*\\b(apprentice|walk)",
+                    combined,
+                    re.I,
+                ))
+                if not (has_bengaluru_location or known_bengaluru_employer):
                     continue
 
                 raw = {
@@ -514,7 +526,17 @@ async def collect_google_news_rss() -> list[dict[str, Any]]:
                 normalized = normalize_jobs([raw])
                 if normalized:
                     item = normalized[0]
-                    item["source"] = "Google News RSS"
+                    publisher = entry.find("source")
+                    publisher_name = (
+                        (publisher.text or "").strip()
+                        if publisher is not None
+                        else ""
+                    )
+                    item["source"] = (
+                        f"Google News RSS · {publisher_name}"
+                        if publisher_name
+                        else "Google News RSS"
+                    )
                     item["availability_status"] = "unverified"
                     feed_jobs[item["id"]] = item
             return list(feed_jobs.values())

@@ -411,20 +411,119 @@ async def get_jobs(
         "all",
         pattern="^(all|job|internship|walk-in)$",
     ),
-    search: str = Query("", max_length=120),
+    search: str = Query("", max_length=100),
     page: int = Query(1, ge=1),
-    page_size: int = Query(10, ge=1, le=50),
+    page_size: int = Query(20, ge=1, le=50),
 ):
+    keyword = search.strip()
+
     if category == "walk-in":
-        return {
-            "location": "Bengaluru",
-            "category": category,
-            "total": 0,
-            "page": page,
-            "page_size": page_size,
-            "results": [],
-            "source_status": "pending",
-            "message": (
+        # Search the source specifically for walk-in announcements.
+        walk_raw: list[dict[str, Any]] = []
+
+        for job_type in ("full-time", "part-time"):
+            for term in ("walk-in", "walk in"):
+                walk_raw.extend(
+                    await collect_jobs(
+                        job_type,
+                        max_pages=2,
+                        query=term,
+                    )
+                )
+
+        listings = [
+            item for item in normalize_jobs(walk_raw)
+            if item["category"] == "walk-in"
+        ]
+
+    elif keyword:
+        # Query Youth4work directly for the requested role or skill.
+        if category == "internship":
+            source_types = ["internship"]
+        elif category == "job":
+            source_types = [
+                "full-time",
+                "part-time",
+                "work-from-home",
+            ]
+        else:
+            source_types = [
+                "full-time",
+                "part-time",
+                "work-from-home",
+                "internship",
+            ]
+
+        raw_matches: list[dict[str, Any]] = []
+
+        for job_type in source_types:
+            raw_matches.extend(
+                await collect_jobs(
+                    job_type,
+                    max_pages=2,
+                    query=keyword,
+                )
+            )
+
+        listings = normalize_jobs(raw_matches)
+
+    else:
+        listings = await get_all_listings()
+
+    if category == "job":
+        listings = [
+            item for item in listings
+            if item["category"] == "job"
+        ]
+
+    elif category == "internship":
+        listings = [
+            item for item in listings
+            if item["category"] == "internship"
+        ]
+
+    elif category == "walk-in":
+        listings = [
+            item for item in listings
+            if item["category"] == "walk-in"
+        ]
+
+    # Remove duplicates after merging results from multiple job types.
+    unique: dict[str, dict[str, Any]] = {}
+
+    for item in listings:
+        unique[item["id"]] = item
+
+    listings = list(unique.values())
+
+    total = len(listings)
+    start = (page - 1) * page_size
+    results = listings[start:start + page_size]
+
+    message = ""
+
+    if category == "walk-in" and total == 0:
+        message = (
+            "No Bengaluru walk-in announcements were returned by "
+            "Youth4work. No unverified interviews have been added."
+        )
+    elif keyword and total == 0:
+        message = (
+            f"No Bengaluru listings matched '{keyword}'. "
+            "Try a shorter or different search phrase."
+        )
+
+    return {
+        "location": "Bengaluru",
+        "category": category,
+        "search": keyword,
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "results": results,
+        "source_status": "live-query",
+        "message": message,
+    }
                 "No verified Bengaluru walk-in source is connected yet. "
                 "CareerAI will not display unverified walk-ins as real vacancies."
             ),

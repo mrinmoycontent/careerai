@@ -278,7 +278,6 @@ def get_openrouter_key() -> str | None:
 
     return str(value).strip() or None
 
-
 # ---------------------------------------------------------
 # EXTERNAL API REQUESTS
 # ---------------------------------------------------------

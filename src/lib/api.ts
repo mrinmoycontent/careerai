@@ -1,3 +1,14 @@
+import { useState } from "react";
+import {
+  analyzeResume,
+  chatWithCareerAI,
+  getJobs,
+  matchResume,
+  type CareerJob,
+  type ChatMessage,
+  type JobCategory,
+} from "./lib/api";
+
 const API_BASE = "/api";
 
 type ApiErrorBody = {
@@ -5,8 +16,6 @@ type ApiErrorBody = {
   message?: unknown;
   error?: unknown;
 };
-
-export type JobCategory = "all" | "job" | "internship" | "walk-in";
 
 export type CareerJob = {
   id: string;
@@ -17,11 +26,16 @@ export type CareerJob = {
   employment_type: string;
   skills: string;
   posted_date: string | null;
+  experience_years?: number | null;
+  salary_lakhs_per_year?: number | null;
+  government?: boolean;
   application_url: string | null;
   source: string;
   availability_status: string;
   last_checked: string;
 };
+
+export type JobCategory = "all" | "job" | "internship" | "walk-in";
 
 export type JobMatch = {
   job_id: string;
@@ -35,12 +49,10 @@ export type JobMatch = {
   score_explanation: string;
 };
 
-export type CareerChatMessage = {
+export type ChatMessage = {
   role: "user" | "assistant";
   content: string;
 };
-
-export type ChatMessage = CareerChatMessage;
 
 export type JobListResponse = {
   location: string;
@@ -69,7 +81,7 @@ async function request<T>(
     });
   } catch {
     throw new Error(
-      "CareerAI could not connect to its Cloudflare API. Check that the latest Worker deployment is active.",
+      "CareerAI could not connect to its API. Check the Cloudflare Worker deployment.",
     );
   }
 
@@ -78,7 +90,7 @@ async function request<T>(
 
   if (!contentType.toLowerCase().includes("application/json")) {
     throw new Error(
-      `CareerAI received a non-JSON response (HTTP ${response.status}). The Cloudflare API Worker is not serving this route.`,
+      `CareerAI received a non-JSON response (HTTP ${response.status}).`,
     );
   }
 
@@ -115,33 +127,20 @@ export function checkBackend(): Promise<{
   return request("/health");
 }
 
-export function fetchJobs(args: {
-  category: JobCategory;
-  search?: string;
-  page?: number;
-  pageSize?: number;
-}): Promise<JobListResponse> {
-  const params = new URLSearchParams({
-    category: args.category,
-    search: args.search ?? "",
-    page: String(args.page ?? 1),
-    page_size: String(args.pageSize ?? 10),
-  });
-
-  return request<JobListResponse>(`/jobs?${params.toString()}`);
-}
-
 export function getJobs(
   category: JobCategory = "all",
   search = "",
   page = 1,
+  pageSize = 20,
 ): Promise<JobListResponse> {
-  return fetchJobs({
+  const params = new URLSearchParams({
     category,
     search,
-    page,
-    pageSize: 20,
+    page: String(page),
+    page_size: String(pageSize),
   });
+
+  return request<JobListResponse>(`/jobs?${params.toString()}`);
 }
 
 function validateResume(file: File): void {
@@ -160,24 +159,35 @@ function validateResume(file: File): void {
   }
 }
 
+function resumeForm(file: File): FormData {
+  validateResume(file);
+  const form = new FormData();
+  form.append("file", file, file.name);
+  return form;
+}
+
+export function analyzeResume(
+  file: File,
+): Promise<Record<string, unknown>> {
+  return request<Record<string, unknown>>(
+    "/resume/analyze",
+    {
+      method: "POST",
+      body: resumeForm(file),
+    },
+  );
+}
+
 export function matchResume(
   file: File,
 ): Promise<Record<string, unknown>> {
-  validateResume(file);
-
-  const form = new FormData();
-  form.append("file", file, file.name);
-
-  return request<Record<string, unknown>>("/resume/match", {
-    method: "POST",
-    body: form,
-  });
-}
-
-export async function analyzeResume(
-  file: File,
-): Promise<Record<string, unknown>> {
-  return matchResume(file);
+  return request<Record<string, unknown>>(
+    "/resume/match",
+    {
+      method: "POST",
+      body: resumeForm(file),
+    },
+  );
 }
 
 export function matchJobs(
@@ -198,7 +208,7 @@ export function matchJobs(
 }
 
 export function chatWithCareerAI(
-  messages: CareerChatMessage[],
+  messages: ChatMessage[],
 ): Promise<{
   status: string;
   reply: string;

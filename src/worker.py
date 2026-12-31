@@ -492,7 +492,7 @@ async def collect_google_news_rss() -> list[dict[str, Any]]:
 
                 local_text = combined.lower()
                 has_bengaluru_location = bool(re.search(
-                    r"\\b(bengaluru|bangalore)\\b|560\\d{3}|"
+                    r"\b(bengaluru|bangalore)\b|\b560\d{3}\b|"
                     r"koramangala|dooravaninagar|electronic city|"
                     r"malleswaram|hebbal|kengeri|sarjapur",
                     local_text,
@@ -500,7 +500,7 @@ async def collect_google_news_rss() -> list[dict[str, Any]]:
                 ))
                 known_bengaluru_employer = bool(re.search(
                     r"indian institute of astrophysics|iia design and analysis engineer|"
-                    r"\\biti limited\\b.*\\b(apprentice|walk)",
+                    r"\biti limited\b.*\b(apprentice|walk)",
                     combined,
                     re.I,
                 ))

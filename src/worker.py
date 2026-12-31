@@ -44,6 +44,13 @@ GOOGLE_NEWS_RSS_QUERIES = [
     ("internship", "Bengaluru internship openings hiring when:7d"),
 ]
 GOOGLE_NEWS_RSS_BASE = "https://news.google.com/rss/search"
+PUBLIC_JOB_API_SOURCES = {
+    "Careerry": "https://careerry.com/api/public/v1/jobs",
+    "Interveiw": "https://interveiw.com/api/public/v1/jobs",
+}
+PUBLIC_JOB_API_PAGE_SIZE = 20
+PUBLIC_JOB_API_MAX_PAGES = 5
+PUBLIC_JOB_API_CACHE_SECONDS = 300
 
 MAX_RESUME_BYTES = 5 * 1024 * 1024
 CACHE_TTL_SECONDS = 300
@@ -64,6 +71,7 @@ _jobs_cache: dict[str, Any] = {
 }
 
 _rss_cache: dict[str, Any] = {"created": 0, "jobs": []}
+_public_job_api_cache: dict[str, Any] = {"created": 0, "jobs": []}
 
 
 # ---------------------------------------------------------
@@ -417,6 +425,184 @@ async def external_json(
         ) from exc
 
 
+async def collect_public_job_api_catalog(
+    force_refresh: bool = False,
+) -> list[dict[str, Any]]:
+    """Load live Bengaluru jobs from two documented, no-key job APIs.
+
+    Both APIs publish a read-only REST endpoint for open jobs. Fetch five
+    pages from each source concurrently, then cache the normalized catalogue
+    briefly so a search click does not trigger another full crawl.
+    """
+    now = time.time()
+    cached_jobs = list(_public_job_api_cache.get("jobs", []))
+    cache_age = now - float(_public_job_api_cache.get("created", 0))
+
+    if (
+        cached_jobs
+        and not force_refresh
+        and cache_age < PUBLIC_JOB_API_CACHE_SECONDS
+    ):
+        return cached_jobs
+
+    async def read_page(
+        source: str,
+        base_url: str,
+        page: int,
+    ) -> tuple[str, list[dict[str, Any]]]:
+        params = urlencode({
+            "city": "Bengaluru",
+            "page": page,
+            "per_page": PUBLIC_JOB_API_PAGE_SIZE,
+        })
+        payload = await external_json(f"{base_url}?{params}")
+        rows = payload.get("results", [])
+        if not isinstance(rows, list):
+            return source, []
+        return source, [
+            row for row in rows
+            if isinstance(row, dict)
+        ]
+
+    tasks = [
+        read_page(source, base_url, page)
+        for source, base_url in PUBLIC_JOB_API_SOURCES.items()
+        for page in range(1, PUBLIC_JOB_API_MAX_PAGES + 1)
+    ]
+    results = await asyncio.gather(*tasks, return_exceptions=True)
+
+    normalized: dict[str, dict[str, Any]] = {}
+    for result in results:
+        if isinstance(result, Exception):
+            print(
+                "CareerAI public job API page failed: "
+                f"{str(result)[:180]}"
+            )
+            continue
+
+        source, rows = result
+        for raw in rows:
+            location_data = raw.get("location") or {}
+            if not isinstance(location_data, dict):
+                location_data = {}
+
+            city = str(location_data.get("city") or "")
+            state = str(location_data.get("state") or "")
+            country = str(location_data.get("country") or "")
+            remote = bool(
+                location_data.get("remote")
+                or raw.get("work_mode") == "remote"
+            )
+
+            is_bengaluru = bool(re.search(
+                r"\b(bengaluru|bangalore)\b",
+                f"{city} {state}",
+                re.I,
+            ))
+            is_india = not country or country.strip().lower() in {
+                "india", "in",
+            }
+            if not is_india or not (is_bengaluru or remote):
+                continue
+
+            valid_through = str(raw.get("valid_through") or "").strip()
+            if valid_through:
+                try:
+                    if date.fromisoformat(valid_through[:10]) < date.today():
+                        continue
+                except ValueError:
+                    pass
+
+            job_id = str(raw.get("id") or "").strip()
+            if not job_id:
+                continue
+
+            title = str(raw.get("title") or "Untitled opportunity").strip()
+            summary = str(
+                raw.get("summary")
+                or raw.get("description")
+                or ""
+            ).strip()
+            if isinstance(raw.get("skills"), list):
+                skills = ", ".join(
+                    str(value) for value in raw.get("skills", [])
+                )
+            else:
+                skills = str(raw.get("skills") or "")
+
+            hiring = raw.get("hiring") or {}
+            if not isinstance(hiring, dict):
+                hiring = {}
+            hiring_type = str(hiring.get("type") or "").lower()
+            if hiring_type == "agency":
+                company = str(
+                    hiring.get("display")
+                    or f"{source} (recruiting for a confidential client)"
+                )
+            else:
+                company = str(
+                    hiring.get("employer")
+                    or hiring.get("name")
+                    or source
+                )
+
+            exp = raw.get("experience") or {}
+            if not isinstance(exp, dict):
+                exp = {}
+            exp_years = exp.get("min_years")
+            posted = raw.get("posted_date")
+
+            location_label = (
+                "Remote (India)"
+                if remote and not is_bengaluru
+                else ", ".join(
+                    part for part in (city, state) if part
+                ) or "Bengaluru, India"
+            )
+            item = {
+                "id": f"{source.lower()}-{job_id}",
+                "title": title,
+                "company": company,
+                "location": location_label,
+                "category": classify_job({
+                    "title": title,
+                    "type": raw.get("job_type", ""),
+                    "summary": summary,
+                    "description": summary,
+                }),
+                "employment_type": str(raw.get("job_type") or ""),
+                "skills": skills,
+                "description": summary[:3500],
+                "posted_date": str(posted) if posted else None,
+                "experience_years": exp_years,
+                "salary_lakhs_per_year": None,
+                "government": False,
+                "application_url": clean_job_url(
+                    raw.get("apply_url") or raw.get("url")
+                ),
+                "source": f"{source} Jobs API",
+                "matched_query": "",
+                "availability_status": "source-reported-open",
+                "last_checked": datetime.now(
+                    timezone.utc
+                ).isoformat(),
+            }
+            normalized[item["id"]] = item
+
+    jobs = list(normalized.values())
+    if jobs:
+        _public_job_api_cache.update({
+            "created": now,
+            "jobs": jobs,
+        })
+        return jobs
+
+    # A transient provider failure must not erase a previous useful catalogue.
+    if cached_jobs and cache_age < 86400:
+        return cached_jobs
+    return []
+
+
 # ---------------------------------------------------------
 # YOUTH4WORK JOB COLLECTION
 # ---------------------------------------------------------
@@ -724,6 +910,10 @@ async def get_all_listings(
 ) -> list[dict[str, Any]]:
     now = time.time()
 
+    public_task = collect_public_job_api_catalog(
+        force_refresh=force_refresh,
+    )
+
     cache_is_valid = (
         not force_refresh
         and now - float(_jobs_cache.get("created", 0))
@@ -734,27 +924,29 @@ async def get_all_listings(
         cached = []
         for job_type in JOB_TYPES:
             cached.extend(_jobs_cache.get(job_type, []))
-        if cached:
-            # A cached catalogue can be returned immediately. Refresh RSS
-            # concurrently only when its shared cache has expired.
-            rss_jobs = await collect_google_news_rss()
-            merged = {item["id"]: item for item in cached}
-            merged.update({item["id"]: item for item in rss_jobs})
+        public_jobs = await public_task
+        rss_jobs = await collect_google_news_rss()
+        merged = {
+            item["id"]: item
+            for item in [*cached, *public_jobs, *rss_jobs]
+        }
+        if merged:
             return list(merged.values())
 
-    # Cold requests used to crawl several pages one after another. Four
-    # sources x several pages could exceed the frontend's 20-second limit.
-    # Fetch the first current page from each source concurrently instead.
+    # Public job-board APIs and the existing feeds run concurrently.
     tasks = [
         collect_jobs(job_type, max_pages=1)
         for job_type in JOB_TYPES
     ]
-    tasks.append(collect_google_news_rss())
+    tasks.extend([
+        collect_google_news_rss(),
+        public_task,
+    ])
 
     results = await asyncio.gather(*tasks, return_exceptions=True)
 
     collected: dict[str, list[dict[str, Any]]] = {}
-    for job_type, raw in zip(JOB_TYPES, results[:-1]):
+    for job_type, raw in zip(JOB_TYPES, results[:len(JOB_TYPES)]):
         collected[job_type] = (
             normalize_jobs(raw)
             if isinstance(raw, list)
@@ -771,19 +963,24 @@ async def get_all_listings(
         for item in collected[job_type]:
             merged[item["id"]] = item
 
-    rss_result = results[-1]
+    rss_result = results[len(JOB_TYPES)]
     if isinstance(rss_result, list):
         for item in rss_result:
+            merged[item["id"]] = item
+
+    public_result = results[len(JOB_TYPES) + 1]
+    if isinstance(public_result, list):
+        for item in public_result:
             merged[item["id"]] = item
 
     if merged:
         return list(merged.values())
 
-    # Serve previously collected data if sources temporarily return empty.
     cached = []
     for job_type in JOB_TYPES:
         cached.extend(_jobs_cache.get(job_type, []))
     cached.extend(_rss_cache.get("jobs", []))
+    cached.extend(_public_job_api_cache.get("jobs", []))
     if cached:
         return cached
 

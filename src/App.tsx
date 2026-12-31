@@ -1,6 +1,5 @@
 import { useState } from "react";
-import { analyzeResume } from "./lib/api";
-import {
+import { analyzeResume, checkBackend } from "./lib/api";import {
   ArrowDownRight,
   ArrowRight,
   BriefcaseBusiness,
@@ -31,6 +30,7 @@ type Section =
   | "Resume Intelligence"
   | "Job Matching"
   | "AI Assistant";
+  | "Settings";
 
 const navigation: {
   label: Section;

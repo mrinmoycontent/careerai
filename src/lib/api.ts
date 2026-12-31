@@ -26,12 +26,16 @@ async function request<T>(
   if (!response.ok) {
     const body =
       typeof data === "object" && data !== null
-        ? data as Record<string, unknown>
+        ? (data as Record<string, unknown>)
         : {};
 
     throw new Error(
-      String(body.detail || body.message || body.error ||
-        `API request failed: ${response.status}`)
+      String(
+        body.detail ||
+        body.message ||
+        body.error ||
+        `API request failed: ${response.status}`
+      )
     );
   }
 
@@ -49,6 +53,10 @@ export async function analyzeResume(
 
   if (extension !== "pdf" && extension !== "docx") {
     throw new Error("Please upload a PDF or DOCX resume.");
+  }
+
+  if (file.size === 0) {
+    throw new Error("The selected resume file is empty.");
   }
 
   if (file.size > 5 * 1024 * 1024) {

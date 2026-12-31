@@ -289,6 +289,12 @@ async def external_json(
     payload: dict | None = None,
     headers: dict | None = None,
 ) -> dict:
+    """
+    Send external requests through Cloudflare Workers Fetch API.
+
+    Convert Python dictionaries to native JavaScript objects
+    using Pyodide's supported dict_converter.
+    """
     import js
     from js import Object
     from pyodide.ffi import to_js
@@ -301,19 +307,26 @@ async def external_json(
     if payload is not None:
         request_headers["Content-Type"] = "application/json"
 
-    # Explicitly convert Python headers into a JavaScript object.
-    js_headers = Object.fromEntries(to_js(request_headers))
+    # Correct Python dictionary to JavaScript object conversion.
+    js_headers = to_js(
+        request_headers,
+        dict_converter=Object.fromEntries,
+    )
 
     fetch_options = {
         "method": method,
         "headers": js_headers,
-        "redirect": "error",
+        "redirect": "follow",
     }
 
     if payload is not None:
         fetch_options["body"] = json.dumps(payload)
 
-    response = await js.fetch(url, **fetch_options)
+    response = await js.fetch(
+        url,
+        **fetch_options,
+    )
+
     body = await response.text()
 
     if not response.ok:
@@ -328,6 +341,7 @@ async def external_json(
         raise RuntimeError(
             "External service returned invalid JSON"
         ) from exc
+
 
 # ---------------------------------------------------------
 # YOUTH4WORK JOB COLLECTION

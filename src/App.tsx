@@ -1,5 +1,5 @@
-
 import { useState } from "react";
+import { analyzeResume } from "./lib/api";
 import {
   ArrowDownRight,
   ArrowRight,
@@ -79,7 +79,9 @@ function App() {
   const [search, setSearch] = useState("");
   const [resumeName, setResumeName] = useState("");
   const [showHelp, setShowHelp] = useState(false);
-  const [resumeResult, setResumeResult] = useState<Record<string, unknown> | null>(null);
+
+  const [resumeResult, setResumeResult] =
+    useState<Record<string, unknown> | null>(null);
   const [resumeLoading, setResumeLoading] = useState(false);
   const [resumeError, setResumeError] = useState("");
 
@@ -106,12 +108,14 @@ function App() {
             <span>C</span>
             <span className="brand-mark-dot" />
           </div>
+
           <div>
             <div className="brand-name">
               career<span>ai.</span>
             </div>
             <div className="brand-caption">CAREER INTELLIGENCE</div>
           </div>
+
           <button
             className="mobile-close"
             onClick={() => setMobileMenu(false)}
@@ -131,6 +135,7 @@ function App() {
           {groups.map((group) => (
             <div className="nav-group" key={group}>
               <p className="nav-heading">{group}</p>
+
               {navigation
                 .filter((item) => item.group === group)
                 .map((item) => {
@@ -159,6 +164,7 @@ function App() {
             <div className="note-icon">
               <Zap size={16} />
             </div>
+
             <div>
               <strong>Built for your next move.</strong>
               <p>
@@ -273,6 +279,7 @@ function App() {
                       <div className="eyebrow">YOUR STARTING POINT</div>
                       <h2>Career workspace</h2>
                     </div>
+
                     <span className="section-caption">
                       DEVELOPMENT DATA
                     </span>
@@ -313,6 +320,7 @@ function App() {
                       <div className="eyebrow">EXPLORE YOUR OPTIONS</div>
                       <h2>Find your next opportunity</h2>
                     </div>
+
                     <span className="section-caption">
                       BENGALURU ONLY
                     </span>
@@ -329,7 +337,7 @@ function App() {
                               ? "Find Jobs"
                               : item.type === "INTERNSHIP"
                                 ? "Internships"
-                                : "Walk-in Interviews",
+                                : "Walk-in Interviews"
                           )
                         }
                       >
@@ -341,15 +349,18 @@ function App() {
                           <div className="opportunity-company">
                             {item.company}
                           </div>
+
                           <div className="opportunity-role">
                             {item.role}
                           </div>
+
                           <div className="opportunity-detail">
                             {item.detail}
                           </div>
                         </div>
 
                         <div className="opportunity-type">{item.type}</div>
+
                         <ArrowRight
                           size={17}
                           className="opportunity-arrow"
@@ -378,38 +389,66 @@ function App() {
 
                     <label className="upload-zone">
                       <Upload size={20} />
+
                       <strong>
                         {resumeName || "Choose your resume"}
                       </strong>
+
                       <span>PDF or DOCX · Maximum 5 MB</span>
 
                       <input
                         type="file"
                         accept=".pdf,.docx"
-                        onChange={(event) => {
-                          onChange={async (event) => {
-  const file = event.target.files?.[0];
-  if (!file) return;
+                        onChange={async (event) => {
+                          const file = event.target.files?.[0];
 
-  setResumeLoading(true);
-  setResumeError("");
-  setResumeResult(null);
+                          if (!file) return;
 
-  try {
-    const result = await analyzeResume(file);
-    setResumeResult(result);
-  } catch (error) {
-    setResumeError(
-      error instanceof Error ? error.message : "Resume analysis failed."
-    );
-  } finally {
-    setResumeLoading(false);
-    event.target.value = "";
-  }
-}}
+                          setResumeName(file.name);
+                          setResumeLoading(true);
+                          setResumeError("");
+                          setResumeResult(null);
+
+                          try {
+                            const result = await analyzeResume(file);
+                            setResumeResult(result);
+                          } catch (error) {
+                            setResumeError(
+                              error instanceof Error
+                                ? error.message
+                                : "Resume analysis failed."
+                            );
+                          } finally {
+                            setResumeLoading(false);
+                            event.target.value = "";
+                          }
                         }}
                       />
                     </label>
+
+                    {resumeLoading && (
+                      <p className="mt-3 text-sm" role="status">
+                        Analysing your resume...
+                      </p>
+                    )}
+
+                    {resumeError && (
+                      <p className="mt-3 text-sm text-red-600" role="alert">
+                        {resumeError}
+                      </p>
+                    )}
+
+                    {resumeResult && (
+                      <section className="mt-4 rounded-xl border border-slate-200 bg-white p-4">
+                        <h3 className="font-semibold">
+                          Resume analysis completed
+                        </h3>
+
+                        <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs">
+                          {JSON.stringify(resumeResult, null, 2)}
+                        </pre>
+                      </section>
+                    )}
 
                     <button
                       className="text-link"
@@ -427,6 +466,7 @@ function App() {
                       <div className="insight-icon">
                         <ChartNoAxesCombined size={18} />
                       </div>
+
                       <span>YOUR CAREER TOOLKIT</span>
                     </div>
 
@@ -516,6 +556,7 @@ function App() {
               </button>
 
               <strong>CareerAI help</strong>
+
               <p>
                 Explore opportunities, review your skills and prepare
                 your next career move.
@@ -534,5 +575,3 @@ function App() {
 }
 
 export default App;
-import { useState } from "react";
-import { analyzeResume } from "./lib/api";

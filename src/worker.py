@@ -12,16 +12,30 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from pypdf import PdfReader
 
+
 app = FastAPI(
     title="CareerAI API",
-    description="Bengaluru job discovery, resume intelligence, matching and AI career assistance",
-    version="1.0.0",
+    description=(
+        "Bengaluru job discovery, resume intelligence, "
+        "job matching and AI career assistance"
+    ),
+    version="1.1.0",
 )
 
-YOUTH4WORK_URL = "https://mcp.youth4work.com/api/v1/public/tools/search_jobs"
+YOUTH4WORK_URL = (
+    "https://mcp.youth4work.com/api/v1/public/tools/search_jobs"
+)
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
+
 MAX_RESUME_BYTES = 5 * 1024 * 1024
 CACHE_TTL_SECONDS = 300
+
+JOB_TYPES = (
+    "full-time",
+    "part-time",
+    "work-from-home",
+    "internship",
+)
 
 _jobs_cache: dict[str, Any] = {
     "created": 0,
@@ -31,31 +45,57 @@ _jobs_cache: dict[str, Any] = {
     "internship": [],
 }
 
+
+# ---------------------------------------------------------
+# SKILL DETECTION
+# ---------------------------------------------------------
+
 SKILL_LIBRARY = {
     "Programming": [
-        "Python", "Java", "JavaScript", "TypeScript", "C++"
+        "Python",
+        "Java",
+        "JavaScript",
+        "TypeScript",
+        "C++",
     ],
     "Data Analytics": [
-        "SQL", "Excel", "Power BI", "Tableau",
-        "Data Analysis", "Data Cleaning"
+        "SQL",
+        "Excel",
+        "Power BI",
+        "Tableau",
+        "Data Analysis",
+        "Data Cleaning",
     ],
     "Digital Marketing": [
-        "SEO", "SEM", "Google Analytics",
-        "Content Marketing", "Social Media Marketing"
+        "SEO",
+        "SEM",
+        "Google Analytics",
+        "Content Marketing",
+        "Social Media Marketing",
     ],
     "Business Analysis": [
-        "Requirements Gathering", "Documentation",
-        "Business Analysis", "Reporting"
+        "Requirements Gathering",
+        "Documentation",
+        "Business Analysis",
+        "Reporting",
     ],
     "Operations": [
-        "MIS", "SLA", "KPI", "CRM",
-        "Customer Support", "Troubleshooting"
+        "MIS",
+        "SLA",
+        "KPI",
+        "CRM",
+        "Customer Support",
+        "Troubleshooting",
     ],
     "HR Operations": [
-        "Recruitment", "Onboarding", "HRMS", "Payroll"
+        "Recruitment",
+        "Onboarding",
+        "HRMS",
+        "Payroll",
     ],
     "Finance Operations": [
-        "Reconciliation", "Invoice Processing"
+        "Reconciliation",
+        "Invoice Processing",
     ],
 }
 
@@ -79,7 +119,11 @@ def detect_skills(resume_text: str) -> dict[str, list[str]]:
         matches = []
 
         for skill in skills:
-            pattern = r"(?<!\w)" + re.escape(skill) + r"(?!\w)"
+            pattern = (
+                r"(?<!\w)"
+                + re.escape(skill)
+                + r"(?!\w)"
+            )
 
             if re.search(pattern, resume_text, re.IGNORECASE):
                 matches.append(skill)
@@ -94,62 +138,112 @@ def normalize_skill(skill: str) -> str:
     value = str(skill).lower().strip()
     value = re.sub(r"[^a-z0-9+#. ]", "", value)
     value = re.sub(r"\s+", " ", value)
+
     return SKILL_ALIASES.get(value, value)
 
+
+# ---------------------------------------------------------
+# JOB NORMALIZATION
+# ---------------------------------------------------------
 
 def clean_job_url(value: Any) -> str | None:
     if not value:
         return None
 
-    matches = re.findall(r"https?://[^)\]\s]+", str(value))
+    matches = re.findall(
+        r"https?://[^)\]\s]+",
+        str(value),
+    )
+
     return matches[-1].rstrip(")") if matches else None
 
 
 def classify_job(job: dict[str, Any]) -> str:
     text = " ".join(
         str(job.get(key, "") or "")
-        for key in ("title", "type", "summary", "description")
+        for key in (
+            "title",
+            "type",
+            "summary",
+            "description",
+        )
     ).lower()
 
-    if re.search(r"\b(walk[\s-]?in|walk[\s-]?interview)\b", text):
+    if re.search(
+        r"\b(walk[\s-]?in|walk[\s-]?interview)\b",
+        text,
+    ):
         return "walk-in"
 
-    if re.search(r"\b(internship|intern|trainee)\b", text):
+    if re.search(
+        r"\b(internship|intern|trainee)\b",
+        text,
+    ):
         return "internship"
 
     return "job"
 
 
-def normalize_jobs(raw_jobs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def normalize_jobs(
+    raw_jobs: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
     normalized: list[dict[str, Any]] = []
     seen: set[str] = set()
 
     for job in raw_jobs:
-        city = str(job.get("city", "")).strip().lower()
+        city = str(
+            job.get("city", "") or ""
+        ).strip().lower()
 
         if city not in {"bangalore", "bengaluru"}:
             continue
 
-        job_id = str(job.get("id", "")).strip()
+        job_id = str(
+            job.get("id", "") or ""
+        ).strip()
 
         if not job_id or job_id in seen:
             continue
 
         seen.add(job_id)
 
-                normalized.append({
+        raw_skills = job.get("skills") or ""
+
+        if isinstance(raw_skills, list):
+            raw_skills = ", ".join(
+                str(skill) for skill in raw_skills
+            )
+
+        normalized.append({
             "id": job_id,
-            "title": job.get("title") or "Untitled opportunity",
-            "company": job.get("company") or "Company not listed",
+            "title": (
+                job.get("title")
+                or "Untitled opportunity"
+            ),
+            "company": (
+                job.get("company")
+                or "Company not listed"
+            ),
             "location": "Bengaluru",
             "category": classify_job(job),
-            "employment_type": job.get("type"),
-            "skills": job.get("skills") or "",
-            "posted_date": job.get("posted"),
-            "experience_years": job.get("experienceYears"),
-            "salary_lakhs_per_year": job.get("salaryLakhsPerYear"),
-            "government": bool(job.get("government", False)),
-            "application_url": clean_job_url(job.get("url")),
+            "employment_type": job.get("type") or "",
+            "skills": str(raw_skills),
+            "posted_date": (
+                job.get("posted")
+                or job.get("postedDate")
+            ),
+            "experience_years": job.get(
+                "experienceYears"
+            ),
+            "salary_lakhs_per_year": job.get(
+                "salaryLakhsPerYear"
+            ),
+            "government": bool(
+                job.get("government", False)
+            ),
+            "application_url": clean_job_url(
+                job.get("url")
+            ),
             "source": "Youth4work",
             "availability_status": "unverified",
             "last_checked": date.today().isoformat(),
@@ -158,46 +252,63 @@ def normalize_jobs(raw_jobs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return normalized
 
 
+# ---------------------------------------------------------
+# EXTERNAL API REQUESTS
+# ---------------------------------------------------------
+
 async def external_json(
     url: str,
     method: str = "GET",
     payload: dict | None = None,
     headers: dict | None = None,
 ) -> dict:
-    # Cloudflare Workers Fetch API through Python's JavaScript bridge.
     import js
     from pyodide.ffi import to_js
 
+    request_headers = {
+        "Accept": "application/json",
+        **(headers or {}),
+    }
+
     options: dict[str, Any] = {
         "method": method,
-        "headers": headers or {"Accept": "application/json"},
+        "headers": request_headers,
         "redirect": "follow",
     }
 
     if payload is not None:
-        options["headers"] = {
-            **options["headers"],
-            "Content-Type": "application/json",
-        }
+        options["headers"]["Content-Type"] = (
+            "application/json"
+        )
         options["body"] = json.dumps(payload)
 
     response = await js.fetch(
         url,
-        to_js(options, dict_converter=js.Object.fromEntries),
+        to_js(
+            options,
+            dict_converter=js.Object.fromEntries,
+        ),
     )
 
     body = await response.text()
 
     if not response.ok:
         raise RuntimeError(
-            f"External service returned HTTP {response.status}: {body[:400]}"
+            "External service returned HTTP "
+            f"{response.status}: {body[:400]}"
         )
 
     try:
         return json.loads(body)
     except json.JSONDecodeError as exc:
-        raise RuntimeError("External service returned invalid JSON") from exc
+        raise RuntimeError(
+            "External service returned invalid JSON"
+        ) from exc
 
+
+# ---------------------------------------------------------
+# YOUTH4WORK JOB COLLECTION
+# ---------------------------------------------------------
 
 async def collect_jobs(
     job_type: str,
@@ -225,8 +336,13 @@ async def collect_jobs(
 
         results = data.get("results", [])
 
+        if not isinstance(results, list):
+            break
+
         for job in results:
-            job_id = str(job.get("id", "")).strip()
+            job_id = str(
+                job.get("id", "") or ""
+            ).strip()
 
             if job_id and job_id not in seen_ids:
                 seen_ids.add(job_id)
@@ -236,7 +352,6 @@ async def collect_jobs(
             break
 
     return all_jobs
-    return all_jobs
 
 
 async def get_all_listings(
@@ -244,166 +359,78 @@ async def get_all_listings(
 ) -> list[dict[str, Any]]:
     now = time.time()
 
-    if (
+    cache_is_valid = (
         not force_refresh
-        and now - float(_jobs_cache.get("created", 0)) < CACHE_TTL_SECONDS
-    ):
-        full_time = _jobs_cache.get("full-time", [])
-        internships = _jobs_cache.get("internship", [])
+        and now - float(
+            _jobs_cache.get("created", 0)
+        ) < CACHE_TTL_SECONDS
+    )
 
-        if full_time or internships:
-            return list(full_time) + list(internships)
+    if cache_is_valid:
+        cached = []
+
+        for job_type in JOB_TYPES:
+            cached.extend(
+                _jobs_cache.get(job_type, [])
+            )
+
+        if cached:
+            return cached
 
     try:
-        full_raw = await collect_jobs("full-time", max_pages=7)
-        intern_raw = await collect_jobs("internship", max_pages=10)
+        collected: dict[str, list[dict[str, Any]]] = {}
+
+        page_limits = {
+            "full-time": 7,
+            "part-time": 5,
+            "work-from-home": 5,
+            "internship": 10,
+        }
+
+        for job_type in JOB_TYPES:
+            raw = await collect_jobs(
+                job_type,
+                max_pages=page_limits[job_type],
+            )
+
+            collected[job_type] = normalize_jobs(raw)
+
+        _jobs_cache.update({
+            "created": now,
+            **collected,
+        })
+
+        merged: dict[str, dict[str, Any]] = {}
+
+        for job_type in JOB_TYPES:
+            for item in collected[job_type]:
+                merged[item["id"]] = item
+
+        return list(merged.values())
 
     except Exception as exc:
-        cached = (
-            list(_jobs_cache.get("full-time", []))
-            + list(_jobs_cache.get("internship", []))
-        )
+        cached = []
+
+        for job_type in JOB_TYPES:
+            cached.extend(
+                _jobs_cache.get(job_type, [])
+            )
 
         if cached:
             return cached
 
         raise HTTPException(
             status_code=502,
-            detail=f"Job source unavailable: {str(exc)[:250]}",
-        )
-
-    full_jobs = [
-        job for job in normalize_jobs(full_raw)
-        if job["category"] == "job"
-    ]
-
-    intern_jobs = [
-        job for job in normalize_jobs(intern_raw)
-        if (
-            job["category"] == "internship"
-            and not re.search(
-                r"\bremote\b",
-                str(job.get("title", "")),
-                re.I,
-            )
-        )
-    ]
-
-    _jobs_cache.update({
-        "created": now,
-        "full-time": full_jobs,
-        "internship": intern_jobs,
-    })
-
-    merged: dict[str, dict[str, Any]] = {}
-
-    for item in full_jobs + intern_jobs:
-        merged[item["id"]] = item
-
-    return list(merged.values())
-
-
-def match_resume_to_jobs(
-    resume_skills: list[str],
-    jobs: list[dict[str, Any]],
-    limit: int = 10,
-) -> list[dict[str, Any]]:
-    candidate = {normalize_skill(skill) for skill in resume_skills}
-    results = []
-
-    for job in jobs:
-        required = [
-            skill.strip()
-            for skill in str(job.get("skills") or "").split(",")
-            if skill.strip()
-        ]
-
-        if not required:
-            continue
-
-        matched = [
-            skill for skill in required
-            if normalize_skill(skill) in candidate
-        ]
-
-        missing = [
-            skill for skill in required
-            if normalize_skill(skill) not in candidate
-        ]
-
-        score = round(len(matched) / len(required) * 100)
-
-        results.append({
-            "job_id": job["id"],
-            "title": job["title"],
-            "company": job["company"],
-            "location": "Bengaluru",
-            "match_percentage": score,
-            "matched_skills": matched,
-            "missing_skills": missing,
-            "application_url": job.get("application_url"),
-            "score_explanation": (
-                f"{len(matched)} of {len(required)} listed skills matched."
+            detail=(
+                "Job source unavailable: "
+                f"{str(exc)[:250]}"
             ),
-        })
-
-    return sorted(
-        results,
-        key=lambda item: item["match_percentage"],
-        reverse=True,
-    )[:limit]
+        ) from exc
 
 
-def extract_docx_text(content: bytes) -> str:
-    with zipfile.ZipFile(BytesIO(content)) as archive:
-        xml_data = archive.read("word/document.xml")
-
-    root = ET.fromstring(xml_data)
-
-    ns = {
-        "w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
-    }
-
-    paragraphs = []
-
-    for paragraph in root.findall(".//w:p", ns):
-        text = "".join(
-            node.text or ""
-            for node in paragraph.findall(".//w:t", ns)
-        )
-
-        if text.strip():
-            paragraphs.append(text)
-
-    return "\n".join(paragraphs)
-
-
-def extract_resume_text(filename: str, content: bytes) -> str:
-    lower = filename.lower()
-
-    if lower.endswith(".pdf"):
-        reader = PdfReader(BytesIO(content))
-        return "\n".join(
-            page.extract_text() or ""
-            for page in reader.pages
-        )
-
-    if lower.endswith(".docx"):
-        return extract_docx_text(content)
-
-    raise HTTPException(
-        status_code=415,
-        detail="Only PDF and DOCX resumes are supported",
-    )
-
-
-@app.get("/api/health")
-async def health():
-    return {
-        "status": "healthy",
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-    }
-
+# ---------------------------------------------------------
+# JOB SEARCH
+# ---------------------------------------------------------
 
 @app.get("/api/jobs")
 async def get_jobs(
@@ -413,46 +440,34 @@ async def get_jobs(
     ),
     search: str = Query("", max_length=100),
     page: int = Query(1, ge=1),
-    page_size: int = Query(20, ge=1, le=50),
+    page_size: int = Query(
+        20,
+        ge=1,
+        le=50,
+    ),
 ):
     keyword = search.strip()
 
-    if category == "walk-in":
-        # Search the source specifically for walk-in announcements.
-        walk_raw: list[dict[str, Any]] = []
-
-        for job_type in ("full-time", "part-time"):
-            for term in ("walk-in", "walk in"):
-                walk_raw.extend(
-                    await collect_jobs(
-                        job_type,
-                        max_pages=2,
-                        query=term,
-                    )
-                )
-
-        listings = [
-            item for item in normalize_jobs(walk_raw)
-            if item["category"] == "walk-in"
-        ]
-
-    elif keyword:
-        # Query Youth4work directly for the requested role or skill.
+    if keyword:
         if category == "internship":
             source_types = ["internship"]
+
         elif category == "job":
             source_types = [
                 "full-time",
                 "part-time",
                 "work-from-home",
             ]
-        else:
+
+        elif category == "walk-in":
             source_types = [
                 "full-time",
                 "part-time",
                 "work-from-home",
-                "internship",
             ]
+
+        else:
+            source_types = list(JOB_TYPES)
 
         raw_matches: list[dict[str, Any]] = []
 
@@ -464,6 +479,25 @@ async def get_jobs(
                     query=keyword,
                 )
             )
+
+        listings = normalize_jobs(raw_matches)
+
+    elif category == "walk-in":
+        raw_matches = []
+
+        for job_type in (
+            "full-time",
+            "part-time",
+            "work-from-home",
+        ):
+            for term in ("walk-in", "walk in"):
+                raw_matches.extend(
+                    await collect_jobs(
+                        job_type,
+                        max_pages=2,
+                        query=term,
+                    )
+                )
 
         listings = normalize_jobs(raw_matches)
 
@@ -488,7 +522,6 @@ async def get_jobs(
             if item["category"] == "walk-in"
         ]
 
-    # Remove duplicates after merging results from multiple job types.
     unique: dict[str, dict[str, Any]] = {}
 
     for item in listings:
@@ -498,15 +531,20 @@ async def get_jobs(
 
     total = len(listings)
     start = (page - 1) * page_size
-    results = listings[start:start + page_size]
+
+    results = listings[
+        start:start + page_size
+    ]
 
     message = ""
 
     if category == "walk-in" and total == 0:
         message = (
-            "No Bengaluru walk-in announcements were returned by "
-            "Youth4work. No unverified interviews have been added."
+            "No Bengaluru walk-in announcements were "
+            "returned by the connected source. "
+            "No unverified interviews have been added."
         )
+
     elif keyword and total == 0:
         message = (
             f"No Bengaluru listings matched '{keyword}'. "
@@ -524,43 +562,72 @@ async def get_jobs(
         "source_status": "live-query",
         "message": message,
     }
-                "No verified Bengaluru walk-in source is connected yet. "
-                "CareerAI will not display unverified walk-ins as real vacancies."
-            ),
-        }
 
-    listings = await get_all_listings()
 
-    if category != "all":
-        listings = [
-            item for item in listings
-            if item["category"] == category
-        ]
+# ---------------------------------------------------------
+# RESUME-TO-JOB MATCHING
+# ---------------------------------------------------------
 
-    keyword = search.strip().lower()
-
-    if keyword:
-        listings = [
-            item for item in listings
-            if keyword in " ".join([
-                str(item.get("title", "")),
-                str(item.get("company", "")),
-                str(item.get("skills", "")),
-            ]).lower()
-        ]
-
-    total = len(listings)
-    start = (page - 1) * page_size
-
-    return {
-        "location": "Bengaluru",
-        "category": category,
-        "total": total,
-        "page": page,
-        "page_size": page_size,
-        "results": listings[start:start + page_size],
-        "source_status": "live-query",
+def match_resume_to_jobs(
+    resume_skills: list[str],
+    jobs: list[dict[str, Any]],
+    limit: int = 10,
+) -> list[dict[str, Any]]:
+    candidate = {
+        normalize_skill(skill)
+        for skill in resume_skills
     }
+
+    results = []
+
+    for job in jobs:
+        required = [
+            skill.strip()
+            for skill in str(
+                job.get("skills") or ""
+            ).split(",")
+            if skill.strip()
+        ]
+
+        if not required:
+            continue
+
+        matched = [
+            skill for skill in required
+            if normalize_skill(skill) in candidate
+        ]
+
+        missing = [
+            skill for skill in required
+            if normalize_skill(skill) not in candidate
+        ]
+
+        score = round(
+            len(matched) / len(required) * 100
+        )
+
+        results.append({
+            "job_id": job["id"],
+            "title": job["title"],
+            "company": job["company"],
+            "location": "Bengaluru",
+            "match_percentage": score,
+            "matched_skills": matched,
+            "missing_skills": missing,
+            "application_url": job.get(
+                "application_url"
+            ),
+            "score_explanation": (
+                f"{len(matched)} of "
+                f"{len(required)} listed skills matched."
+            ),
+        })
+
+    return sorted(
+        results,
+        key=lambda item: item["match_percentage"],
+        reverse=True,
+    )[:limit]
 
 
 class MatchRequest(BaseModel):
@@ -585,9 +652,70 @@ async def jobs_match(payload: MatchRequest):
     }
 
 
+# ---------------------------------------------------------
+# RESUME TEXT EXTRACTION
+# ---------------------------------------------------------
+
+def extract_docx_text(content: bytes) -> str:
+    with zipfile.ZipFile(
+        BytesIO(content)
+    ) as archive:
+        xml_data = archive.read(
+            "word/document.xml"
+        )
+
+    root = ET.fromstring(xml_data)
+
+    ns = {
+        "w": (
+            "http://schemas.openxmlformats.org/"
+            "wordprocessingml/2006/main"
+        )
+    }
+
+    paragraphs = []
+
+    for paragraph in root.findall(".//w:p", ns):
+        paragraph_text = "".join(
+            node.text or ""
+            for node in paragraph.findall(
+                ".//w:t",
+                ns,
+            )
+        )
+
+        if paragraph_text.strip():
+            paragraphs.append(paragraph_text)
+
+    return "\n".join(paragraphs)
+
+
+def extract_resume_text(
+    filename: str,
+    content: bytes,
+) -> str:
+    lower = filename.lower()
+
+    if lower.endswith(".pdf"):
+        reader = PdfReader(BytesIO(content))
+
+        return "\n".join(
+            page.extract_text() or ""
+            for page in reader.pages
+        )
+
+    if lower.endswith(".docx"):
+        return extract_docx_text(content)
+
+    raise HTTPException(
+        status_code=415,
+        detail="Only PDF and DOCX resumes are supported",
+    )
+
+
 async def process_resume(
     file: UploadFile,
-) -> tuple[str, dict[str, list[str]]]:
+) -> tuple[str, str, dict[str, list[str]]]:
     filename = file.filename or "resume"
 
     try:
@@ -608,30 +736,45 @@ async def process_resume(
         )
 
     try:
-        resume_text = extract_resume_text(filename, content)
+        resume_text = extract_resume_text(
+            filename,
+            content,
+        )
     except HTTPException:
         raise
     except Exception as exc:
         raise HTTPException(
             status_code=422,
-            detail=f"Could not read this resume: {str(exc)[:200]}",
-        )
+            detail=(
+                "Could not read this resume: "
+                f"{str(exc)[:200]}"
+            ),
+        ) from exc
 
     if not resume_text.strip():
         raise HTTPException(
             status_code=422,
             detail=(
-                "No readable text found. Scanned image-only PDFs "
-                "are not supported by this extractor."
+                "No readable text found. "
+                "Scanned image-only PDFs are not "
+                "supported by this extractor."
             ),
         )
 
-    return resume_text, detect_skills(resume_text)
+    return (
+        filename,
+        resume_text,
+        detect_skills(resume_text),
+    )
 
 
 @app.post("/api/resume/analyze")
-async def analyze_resume(file: UploadFile = File(...)):
-    resume_text, detected = await process_resume(file)
+async def analyze_resume(
+    file: UploadFile = File(...),
+):
+    filename, resume_text, detected = (
+        await process_resume(file)
+    )
 
     flat = [
         skill
@@ -641,7 +784,7 @@ async def analyze_resume(file: UploadFile = File(...)):
 
     return {
         "status": "success",
-        "filename": file.filename,
+        "filename": filename,
         "characters_extracted": len(resume_text),
         "total_skills": len(flat),
         "skills_detected": detected,
@@ -651,8 +794,12 @@ async def analyze_resume(file: UploadFile = File(...)):
 
 
 @app.post("/api/resume/match")
-async def resume_match(file: UploadFile = File(...)):
-    resume_text, detected = await process_resume(file)
+async def resume_match(
+    file: UploadFile = File(...),
+):
+    filename, resume_text, detected = (
+        await process_resume(file)
+    )
 
     candidate_skills = [
         skill
@@ -664,11 +811,13 @@ async def resume_match(file: UploadFile = File(...)):
 
     try:
         listings = await get_all_listings()
+
         matches = match_resume_to_jobs(
             candidate_skills,
             listings,
             limit=10,
         )
+
     except HTTPException as exc:
         matches = []
         matching_error = str(exc.detail)
@@ -676,7 +825,7 @@ async def resume_match(file: UploadFile = File(...)):
     return {
         "status": "success",
         "location": "Bengaluru",
-        "filename": file.filename,
+        "filename": filename,
         "skills_detected": detected,
         "skills": candidate_skills,
         "total_skills": len(candidate_skills),
@@ -687,32 +836,83 @@ async def resume_match(file: UploadFile = File(...)):
     }
 
 
-@app.post("/api/chat")
-async def careerai_chat(payload: dict, request: Request):
-    env = request.scope.get("env")
+# ---------------------------------------------------------
+# CLOUDFLARE ENVIRONMENT AND OPENROUTER
+# ---------------------------------------------------------
 
-    api_key = (
-        getattr(env, "OPENROUTER_API_KEY", None)
-        if env is not None
-        else None
-    )
+def get_worker_env(request: Request):
+    return request.scope.get("env")
+
+
+def get_openrouter_key(request: Request) -> str | None:
+    env = get_worker_env(request)
+
+    if env is None:
+        return None
+
+    try:
+        value = getattr(
+            env,
+            "OPENROUTER_API_KEY",
+            None,
+        )
+    except Exception:
+        value = None
+
+    if not value and isinstance(env, dict):
+        value = env.get("OPENROUTER_API_KEY")
+
+    if not value:
+        return None
+
+    return str(value).strip() or None
+
+
+@app.get("/api/health")
+async def health(request: Request):
+    api_key = get_openrouter_key(request)
+
+    return {
+        "status": "healthy",
+        "timestamp": datetime.now(
+            timezone.utc
+        ).isoformat(),
+        "openrouter_configured": bool(api_key),
+    }
+
+
+# ---------------------------------------------------------
+# AI ASSISTANT
+# ---------------------------------------------------------
+
+@app.post("/api/chat")
+async def careerai_chat(
+    payload: dict,
+    request: Request,
+):
+    api_key = get_openrouter_key(request)
 
     if not api_key:
         raise HTTPException(
             status_code=503,
             detail=(
-                "OpenRouter is not configured. Add the "
-                "OPENROUTER_API_KEY secret in Cloudflare."
+                "The deployed Worker cannot read the "
+                "OPENROUTER_API_KEY binding."
             ),
         )
 
     messages = payload.get("messages")
 
-    if not messages and isinstance(payload.get("message"), str):
-        messages = [{
-            "role": "user",
-            "content": payload["message"],
-        }]
+    if (
+        not messages
+        and isinstance(payload.get("message"), str)
+    ):
+        messages = [
+            {
+                "role": "user",
+                "content": payload["message"],
+            }
+        ]
 
     if not isinstance(messages, list) or not messages:
         raise HTTPException(
@@ -725,11 +925,16 @@ async def careerai_chat(payload: dict, request: Request):
     for item in messages[-30:]:
         if (
             not isinstance(item, dict)
-            or item.get("role") not in {"user", "assistant"}
+            or item.get("role") not in {
+                "user",
+                "assistant",
+            }
         ):
             continue
 
-        content = str(item.get("content", ""))[:8000].strip()
+        content = str(
+            item.get("content", "")
+        )[:8000].strip()
 
         if content:
             cleaned.append({
@@ -745,11 +950,13 @@ async def careerai_chat(payload: dict, request: Request):
 
     system_prompt = (
         "You are CareerAI, a reliable career assistant. "
-        "Help with career guidance, resume improvement, interview preparation, "
-        "skill roadmaps and Bengaluru jobs. Never invent vacancies, salaries, "
-        "company policies, application links or candidate experience. "
+        "Help with career guidance, resume improvement, "
+        "interview preparation, skill roadmaps and Bengaluru jobs. "
+        "Never invent vacancies, salaries, company policies, "
+        "application links or candidate experience. "
         "Clearly distinguish verified facts from suggestions. "
-        "Focus on Bengaluru jobs and internships. Be concise and practical."
+        "Focus on Bengaluru jobs and internships. "
+        "Be concise and practical."
     )
 
     try:
@@ -763,16 +970,35 @@ async def careerai_chat(payload: dict, request: Request):
             payload={
                 "model": "openrouter/free",
                 "messages": [
-                    {"role": "system", "content": system_prompt},
+                    {
+                        "role": "system",
+                        "content": system_prompt,
+                    },
                     *cleaned,
                 ],
             },
         )
 
-        answer = result["choices"][0]["message"]["content"]
+        choices = result.get("choices", [])
 
-        if not isinstance(answer, str) or not answer.strip():
-            raise ValueError("Empty AI response")
+        if not choices:
+            raise RuntimeError(
+                "OpenRouter returned no response choices"
+            )
+
+        answer = (
+            choices[0]
+            .get("message", {})
+            .get("content")
+        )
+
+        if (
+            not isinstance(answer, str)
+            or not answer.strip()
+        ):
+            raise RuntimeError(
+                "OpenRouter returned an empty AI response"
+            )
 
         return {
             "status": "success",
@@ -783,25 +1009,45 @@ async def careerai_chat(payload: dict, request: Request):
     except Exception as exc:
         raise HTTPException(
             status_code=502,
-            detail=f"AI service error: {str(exc)[:250]}",
-        )
+            detail=(
+                "AI service error: "
+                f"{str(exc)[:250]}"
+            ),
+        ) from exc
 
 
-async def serve_frontend(path: str, request: Request):
+# ---------------------------------------------------------
+# CLOUDFLARE STATIC FRONTEND
+# ---------------------------------------------------------
+
+async def serve_frontend(
+    path: str,
+    request: Request,
+):
     if path == "api" or path.startswith("api/"):
         raise HTTPException(
             status_code=404,
             detail="API endpoint not found",
         )
 
-    env = request.scope["env"]
+    env = get_worker_env(request)
+
+    if env is None:
+        raise HTTPException(
+            status_code=500,
+            detail="Cloudflare Worker environment unavailable",
+        )
+
     target_path = path or "index.html"
 
     asset_response = await env.ASSETS.fetch(
         f"https://assets.local/{target_path}"
     )
 
-    if asset_response.status == 404 and target_path != "index.html":
+    if (
+        asset_response.status == 404
+        and target_path != "index.html"
+    ):
         asset_response = await env.ASSETS.fetch(
             "https://assets.local/index.html"
         )
@@ -815,15 +1061,28 @@ async def serve_frontend(path: str, request: Request):
     )
 
 
-@app.api_route("/", methods=["GET", "HEAD"])
+@app.api_route(
+    "/",
+    methods=["GET", "HEAD"],
+)
 async def frontend_root(request: Request):
     return await serve_frontend("", request)
 
 
-@app.api_route("/{path:path}", methods=["GET", "HEAD"])
-async def frontend_assets(path: str, request: Request):
+@app.api_route(
+    "/{path:path}",
+    methods=["GET", "HEAD"],
+)
+async def frontend_assets(
+    path: str,
+    request: Request,
+):
     return await serve_frontend(path, request)
 
+
+# ---------------------------------------------------------
+# CLOUDFLARE PYTHON WORKER ENTRY POINT
+# ---------------------------------------------------------
 
 from workers import asgi
 

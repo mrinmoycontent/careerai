@@ -79,6 +79,41 @@ function App() {
   const [search, setSearch] = useState("");
   const [resumeName, setResumeName] = useState("");
   const [showHelp, setShowHelp] = useState(false);
+  const [settings, setSettings] = useState<CareerSettings>(() => {
+  try {
+    const saved = localStorage.getItem("careerai.settings.v1");
+    return saved
+      ? { ...DEFAULT_SETTINGS, ...JSON.parse(saved) }
+      : DEFAULT_SETTINGS;
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+});
+
+const [settingsSaved, setSettingsSaved] = useState(false);
+const [backendChecking, setBackendChecking] = useState(false);
+const [backendMessage, setBackendMessage] = useState("");
+
+const saveSettings = () => {
+  localStorage.setItem("careerai.settings.v1", JSON.stringify(settings));
+  setSettingsSaved(true);
+};
+
+const testBackend = async () => {
+  setBackendChecking(true);
+  setBackendMessage("");
+
+  try {
+    const result = await checkBackend();
+    setBackendMessage(`Connected. Backend status: ${result.status}`);
+  } catch (error) {
+    setBackendMessage(
+      error instanceof Error ? error.message : "Backend connection failed."
+    );
+  } finally {
+    setBackendChecking(false);
+  }
+};
 
   const [resumeResult, setResumeResult] =
     useState<Record<string, unknown> | null>(null);

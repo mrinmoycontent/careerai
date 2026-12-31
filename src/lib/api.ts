@@ -4,41 +4,51 @@ async function request<T>(
   path: string,
   options: RequestInit = {}
 ): Promise<T> {
-  const response = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers: {
-      ...options.headers,
-    },
-  });
+  const response = await fetch(`${API_BASE}${path}`, options);
+  const contentType = response.headers.get("content-type") || "";
+  const responseText = await response.text();
 
-  if (!response.ok) {
-    const message = await response.text();
-    throw new Error(message || `API error ${response.status}`);
+  if (!contentType.toLowerCase().includes("json")) {
+    throw new Error(
+      `CareerAI received HTML instead of JSON (HTTP ${response.status}). ` +
+      "The Cloudflare API proxy is not reaching the FastAPI backend."
+    );
   }
 
-  return (await response.json()) as T;
+  let data: unknown;
+
+  try {
+    data = JSON.parse(responseText);
+  } catch {
+    throw new Error("CareerAI backend returned invalid JSON.");
+  }
+
+  if (!response.ok) {
+    const body =
+      typeof data === "object" && data !== null
+        ? data as Record<string, unknown>
+        : {};
+
+    throw new Error(
+      String(body.detail || body.message || body.error ||
+        `API request failed: ${response.status}`)
+    );
+  }
+
+  return data as T;
 }
 
-export async function checkBackend(): Promise<{ status: string }> {
+export function checkBackend(): Promise<{ status: string }> {
   return request<{ status: string }>("/health");
 }
 
 export async function analyzeResume(
   file: File
 ): Promise<Record<string, unknown>> {
-  const allowedTypes = [
-    "application/pdf",
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  ];
-
   const extension = file.name.toLowerCase().split(".").pop();
 
-  if (
-    !allowedTypes.includes(file.type) &&
-    extension !== "pdf" &&
-    extension !== "docx"
-  ) {
-    throw new Error("Upload a PDF or DOCX file.");
+  if (extension !== "pdf" && extension !== "docx") {
+    throw new Error("Please upload a PDF or DOCX resume.");
   }
 
   if (file.size > 5 * 1024 * 1024) {
@@ -54,7 +64,7 @@ export async function analyzeResume(
   });
 }
 
-export async function chatWithCareerAI(
+export function chatWithCareerAI(
   message: string
 ): Promise<Record<string, unknown>> {
   return request<Record<string, unknown>>("/chat", {

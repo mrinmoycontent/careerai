@@ -14,6 +14,7 @@ export type CareerJob = {
   category: "job" | "internship" | "walk-in";
   employment_type: string;
   skills: string;
+  description?: string;
   posted_date: string | null;
   experience_years?: number | null;
   salary_lakhs_per_year?: number | null;
@@ -58,33 +59,37 @@ async function request<T>(
   path: string,
   options: RequestInit = {},
 ): Promise<T> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 20000);
   let response: Response;
 
   try {
     response = await fetch(`${API_BASE}${path}`, {
       ...options,
+      signal: options.signal ?? controller.signal,
       headers: {
         Accept: "application/json",
         ...options.headers,
       },
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") {
+      throw new Error("CareerAI request timed out after 20 seconds. The job source may be slow; try Refresh.");
+    }
     throw new Error(
       "CareerAI could not connect to its API. Check the Cloudflare Worker deployment.",
     );
+  } finally {
+    clearTimeout(timeoutId);
   }
 
   const contentType = response.headers.get("content-type") ?? "";
   const responseText = await response.text();
-
   if (!contentType.toLowerCase().includes("application/json")) {
-    throw new Error(
-      `CareerAI received a non-JSON response (HTTP ${response.status}).`,
-    );
+    throw new Error(`CareerAI received a non-JSON response (HTTP ${response.status}).`);
   }
 
   let data: unknown;
-
   try {
     data = JSON.parse(responseText) as unknown;
   } catch {
@@ -92,20 +97,16 @@ async function request<T>(
   }
 
   if (!response.ok) {
-    const body =
-      typeof data === "object" && data !== null
-        ? (data as ApiErrorBody)
-        : {};
-
+    const body = typeof data === "object" && data !== null
+      ? (data as ApiErrorBody)
+      : {};
     const message = body.detail ?? body.message ?? body.error;
-
     throw new Error(
       typeof message === "string"
         ? message
         : `CareerAI API failed (HTTP ${response.status}).`,
     );
   }
-
   return data as T;
 }
 

@@ -1,0 +1,16 @@
+[project]
+name = "careerai"
+version = "1.0.0"
+description = "CareerAI FastAPI backend running on Cloudflare Python Workers"
+requires-python = ">=3.13"
+dependencies = [
+  "fastapi>=0.115.0",
+  "pypdf>=5.9.0",
+  "python-multipart>=0.0.20"
+]
+
+[dependency-groups]
+dev = [
+  "workers-py",
+  "workers-runtime-sdk"
+]

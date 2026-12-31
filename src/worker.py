@@ -479,7 +479,7 @@ async def collect_google_news_rss(
     """
     now = time.time()
     clean_search = re.sub(
-        r"[^a-zA-Z0-9\\s-]",
+        r"[^a-zA-Z0-9\s-]",
         " ",
         search,
     )
@@ -503,29 +503,34 @@ async def collect_google_news_rss(
             ("walk-in", '"walk-in interview" Bangalore hiring when:14d'),
         ])
 
-    if clean_search and category == "walk-in":
-        queries.extend([
-            (
-                "walk-in",
-                f'"{clean_search}" Bengaluru walk-in interview when:14d',
-            ),
-            (
-                "walk-in",
-                f'"{clean_search}" Bangalore walk-in hiring when:14d',
-            ),
-        ])
-    elif clean_search:
-        feed_type = "internship" if category == "internship" else "job"
-        queries.extend([
-            (
-                feed_type,
-                f'"{clean_search}" Bengaluru jobs hiring when:14d',
-            ),
-            (
-                feed_type,
-                f'"{clean_search}" Bangalore vacancies recruitment when:14d',
-            ),
-        ])
+    if clean_search:
+        search_terms = job_search_variants(clean_search)
+        feed_type = "walk-in" if category == "walk-in" else (
+            "internship" if category == "internship" else "job"
+        )
+        for term in search_terms[:8]:
+            if feed_type == "walk-in":
+                queries.extend([
+                    (
+                        feed_type,
+                        f'"{term}" Bengaluru walk-in interview when:14d',
+                    ),
+                    (
+                        feed_type,
+                        f'"{term}" Bangalore walk-in hiring when:14d',
+                    ),
+                ])
+            else:
+                queries.extend([
+                    (
+                        feed_type,
+                        f'"{term}" Bengaluru jobs hiring when:14d',
+                    ),
+                    (
+                        feed_type,
+                        f'"{term}" Bangalore vacancies recruitment when:14d',
+                    ),
+                ])
 
     unique_queries: dict[str, str] = {}
     for feed_type, query in queries:
@@ -534,6 +539,10 @@ async def collect_google_news_rss(
     base_query_set = {
         query for _, query in GOOGLE_NEWS_RSS_QUERIES
     }
+    targeted_terms = [
+        re.sub(r"[^a-z0-9]+", " ", term.lower()).strip()
+        for term in job_search_variants(clean_search)
+    ] if clean_search else []
 
     async def read_feed(
         feed_type: str,
@@ -561,19 +570,36 @@ async def collect_google_news_rss(
                     " ",
                     entry.findtext("description") or "",
                 )
-                description = re.sub(r"\\s+", " ", description).strip()
+                description = re.sub(r"\s+", " ", description).strip()
                 combined = f"{title} {description}"
                 link = (entry.findtext("link") or "").strip()
                 if not link:
                     continue
 
+                normalized_combined = re.sub(
+                    r"[^a-z0-9]+", " ", combined.lower()
+                ).strip()
+                is_targeted_match = bool(
+                    targeted_terms
+                    and any(
+                        term and (
+                            term in normalized_combined
+                            or all(
+                                token in normalized_combined.split()
+                                for token in term.split()
+                            )
+                        )
+                        for term in targeted_terms
+                    )
+                )
+
                 is_walkin = bool(re.search(
-                    r"\\bwalk[ -]?in\\b|\\bwalkin\\b",
+                    r"\bwalk[ -]?in\b|\bwalkin\b",
                     combined,
                     re.I,
                 ))
                 is_internship = bool(re.search(
-                    r"\\b(internship|intern|trainee)\\b",
+                    r"\b(internship|intern|trainee)\b",
                     combined,
                     re.I,
                 ))
@@ -582,16 +608,19 @@ async def collect_google_news_rss(
                     continue
                 if feed_type == "internship" and not is_internship:
                     continue
-                if feed_type == "job" and not is_targeted and not re.search(
-                    r"\\b(job|jobs|hiring|vacanc(?:y|ies)|recruitment|opening|career)\\b",
-                    combined,
-                    re.I,
-                ):
-                    continue
+                if feed_type == "job":
+                    if is_targeted and not is_targeted_match:
+                        continue
+                    if not is_targeted and not re.search(
+                        r"\b(job|jobs|hiring|vacanc(?:y|ies)|recruitment|opening|career)\b",
+                        combined,
+                        re.I,
+                    ):
+                        continue
 
                 local_text = combined.lower()
                 has_bengaluru_location = bool(re.search(
-                    r"\\b(bengaluru|bangalore)\\b|\\b560\\d{3}\\b|"
+                    r"\b(bengaluru|bangalore)\b|\b560\d{3}\b|"
                     r"koramangala|dooravaninagar|electronic city|"
                     r"malleswaram|hebbal|kengeri|sarjapur",
                     local_text,
@@ -599,18 +628,18 @@ async def collect_google_news_rss(
                 ))
                 known_bengaluru_employer = bool(re.search(
                     r"indian institute of astrophysics|iia design and analysis engineer|"
-                    r"\\biti limited\\b.*\\b(apprentice|walk)",
+                    r"\biti limited\b.*\b(apprentice|walk)",
                     combined,
                     re.I,
                 ))
                 competing_city = bool(re.search(
-                    r"\\b(hyderabad|chennai|pune|mumbai|delhi|noida|"
-                    r"gurugram|gurgaon|kolkata|jaipur|ahmedabad)\\b",
+                    r"\b(hyderabad|chennai|pune|mumbai|delhi|noida|"
+                    r"gurugram|gurgaon|kolkata|jaipur|ahmedabad)\b",
                     local_text,
                     re.I,
                 ))
                 explicit_bengaluru_query = bool(re.search(
-                    r"\\b(bengaluru|bangalore)\\b",
+                    r"\b(bengaluru|bangalore)\b",
                     query,
                     re.I,
                 ))
@@ -618,7 +647,12 @@ async def collect_google_news_rss(
                 if not (
                     has_bengaluru_location
                     or known_bengaluru_employer
-                    or (is_targeted and explicit_bengaluru_query and not competing_city)
+                    or (
+                        is_targeted
+                        and is_targeted_match
+                        and explicit_bengaluru_query
+                        and not competing_city
+                    )
                 ):
                     continue
 

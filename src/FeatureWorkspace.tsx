@@ -54,6 +54,9 @@ type Props = {
   section: WorkspaceSection;
   initialSearch?: string;
   onHome: () => void;
+  resumeFile?: File | null;
+  onResumeFileChange?: (file: File) => void;
+  onResumeFileClear?: () => void;
 };
 
 type ResumeAnalysis = Record<string, unknown> & {
@@ -274,6 +277,9 @@ export default function FeatureWorkspace({
   section,
   initialSearch = "",
   onHome,
+  resumeFile = null,
+  onResumeFileChange,
+  onResumeFileClear,
 }: Props) {
   const [query, setQuery] = useState(initialSearch);
   const [jobs, setJobs] = useState<CareerJob[]>([]);
@@ -284,7 +290,9 @@ export default function FeatureWorkspace({
   const [page, setPage] = useState(1);
 
   const [resume, setResume] = useState<ResumeAnalysis | null>(null);
-  const [resumeName, setResumeName] = useState("");
+  const [resumeName, setResumeName] = useState(resumeFile?.name || "");
+  const [selectedResumeFile, setSelectedResumeFile] = useState<File | null>(null);
+  const [matchedResumeFile, setMatchedResumeFile] = useState<File | null>(null);
   const [resumeError, setResumeError] = useState("");
   const [resumeLoading, setResumeLoading] = useState(false);
 
@@ -295,8 +303,7 @@ export default function FeatureWorkspace({
 
   const isOpportunityPage =
     section === "Find Jobs" ||
-    section === "Internships" ||
-    section === "Walk-in Interviews";
+    section === "Internships";
 
   const totalPages = Math.max(
     1,
@@ -370,13 +377,21 @@ export default function FeatureWorkspace({
   const clearResume = () => {
     setResume(null);
     setResumeName("");
+    setSelectedResumeFile(null);
+    setMatchedResumeFile(null);
+    onResumeFileClear?.();
     setResumeError("");
   };
 
   const handleResume = async (file?: File) => {
     if (!file) return;
 
+    setSelectedResumeFile(file);
+    onResumeFileChange?.(file);
     setResumeName(file.name);
+    if (section === "Job Matching") {
+      setMatchedResumeFile(file);
+    }
     setResumeLoading(true);
     setResumeError("");
     setResume(null);
@@ -398,6 +413,22 @@ export default function FeatureWorkspace({
       setResumeLoading(false);
     }
   };
+
+  useEffect(() => {
+    const file = selectedResumeFile || resumeFile;
+    if (
+      section !== "Job Matching" ||
+      !file ||
+      matchedResumeFile === file ||
+      resumeLoading
+    ) {
+      return;
+    }
+
+    setMatchedResumeFile(file);
+    void handleResume(file);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [section, selectedResumeFile, resumeFile, matchedResumeFile]);
 
   const sendChat = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -783,7 +814,9 @@ export default function FeatureWorkspace({
           <label className="flex cursor-pointer flex-col items-center gap-3 rounded-2xl border-2 border-dashed border-slate-300 bg-white p-8 text-center hover:border-emerald-700">
             <Target size={25} className="text-emerald-800" />
             <strong className="text-slate-900">
-              Upload your resume to find matching jobs
+              {resumeFile?.name || selectedResumeFile?.name
+                ? `Match jobs using ${resumeFile?.name || selectedResumeFile?.name}`
+                : "Upload your resume to find matching jobs"}
             </strong>
             <span className="text-xs text-slate-500">
               PDF or DOCX · Maximum 5 MB

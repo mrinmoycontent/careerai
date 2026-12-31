@@ -603,6 +603,159 @@ async def collect_public_job_api_catalog(
     return []
 
 
+_public_job_api_query_cache: dict[str, Any] = {}
+
+
+def _normalize_public_api_job(source: str, raw: dict[str, Any]) -> dict[str, Any] | None:
+    location_data = raw.get("location") or {}
+    if not isinstance(location_data, dict):
+        location_data = {}
+
+    city = str(location_data.get("city") or "")
+    state = str(location_data.get("state") or "")
+    country = str(location_data.get("country") or "")
+    remote = bool(
+        location_data.get("remote")
+        or str(raw.get("work_mode") or "").lower() == "remote"
+    )
+    is_bengaluru = bool(re.search(
+        r"\\b(bengaluru|bangalore)\\b",
+        f"{city} {state}",
+        re.I,
+    ))
+    is_india = not country or country.strip().lower() in {"india", "in"}
+    if not is_india or not (is_bengaluru or remote):
+        return None
+
+    valid_through = str(raw.get("valid_through") or "").strip()
+    if valid_through:
+        try:
+            if date.fromisoformat(valid_through[:10]) < date.today():
+                return None
+        except ValueError:
+            pass
+
+    job_id = str(raw.get("id") or "").strip()
+    title = str(raw.get("title") or "").strip()
+    if not job_id or not title:
+        return None
+
+    summary = str(raw.get("summary") or raw.get("description") or "").strip()
+    raw_skills = raw.get("skills") or ""
+    skills = ", ".join(str(value) for value in raw_skills) if isinstance(raw_skills, list) else str(raw_skills)
+
+    hiring = raw.get("hiring") or {}
+    if not isinstance(hiring, dict):
+        hiring = {}
+    if str(hiring.get("type") or "").lower() == "agency":
+        company = str(hiring.get("display") or f"{source} (recruiting for a confidential client)")
+    else:
+        company = str(hiring.get("employer") or hiring.get("name") or source)
+
+    experience = raw.get("experience") or {}
+    if not isinstance(experience, dict):
+        experience = {}
+    salary = raw.get("salary") or {}
+    if not isinstance(salary, dict):
+        salary = {}
+    salary_lpa = None
+    try:
+        if str(salary.get("period") or "").lower() == "monthly":
+            low = float(salary.get("min") or 0)
+            high = float(salary.get("max") or low)
+            monthly = (low + high) / 2 if high else low
+            if monthly > 0:
+                salary_lpa = round(monthly * 12 / 100000, 2)
+    except (TypeError, ValueError):
+        pass
+
+    raw_type = str(raw.get("job_type") or "").strip()
+    job_text = f"{title} {summary} {raw_type}"
+    if re.search(r"\\b(walk[\\s-]?in|walk[\\s-]?interview)\\b", job_text, re.I):
+        job_category = "walk-in"
+    elif raw_type.lower() == "internship" or re.search(r"\\b(internship|intern)\\b", job_text, re.I):
+        job_category = "internship"
+    else:
+        job_category = "job"
+
+    location = (
+        "Remote (India)"
+        if remote and not is_bengaluru
+        else ", ".join(part for part in (city, state) if part) or "Bengaluru, India"
+    )
+    return {
+        "id": f"{source.lower()}-{job_id}",
+        "title": title,
+        "company": company,
+        "location": location,
+        "category": job_category,
+        "employment_type": raw_type,
+        "skills": skills,
+        "description": summary[:3500],
+        "posted_date": str(raw.get("posted_date")) if raw.get("posted_date") else None,
+        "experience_years": experience.get("min_years"),
+        "salary_lakhs_per_year": salary_lpa,
+        "government": False,
+        "application_url": clean_job_url(raw.get("apply_url") or raw.get("url")),
+        "source": f"{source} Jobs API",
+        "matched_query": "",
+        "availability_status": "source-reported-open",
+        "last_checked": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+async def collect_public_job_api_search(
+    search_terms: list[str],
+    job_type: str | None = None,
+) -> list[dict[str, Any]]:
+    """Query both public, no-key job APIs for the selected Bengaluru category."""
+    terms = list(dict.fromkeys(term.strip() for term in search_terms if term.strip()))[:3]
+    if not terms:
+        terms = [""]
+    cache_key = "|".join(terms) + "::" + str(job_type or "")
+    now = time.time()
+    cached = _public_job_api_query_cache.get(cache_key)
+    if cached and now - float(cached.get("created", 0)) < 180:
+        return list(cached.get("jobs", []))
+
+    async def read_query(source: str, base_url: str, term: str):
+        params = {
+            "city": "Bengaluru",
+            "page": 1,
+            "per_page": 20,
+        }
+        if term:
+            params["q"] = term
+        if job_type:
+            params["job_type"] = job_type
+        payload = await external_json(f"{base_url}?{urlencode(params)}")
+        rows = payload.get("results", [])
+        if not isinstance(rows, list):
+            return source, []
+        return source, [row for row in rows if isinstance(row, dict)]
+
+    tasks = [
+        read_query(source, base_url, term)
+        for source, base_url in PUBLIC_JOB_API_SOURCES.items()
+        for term in terms
+    ]
+    responses = await asyncio.gather(*tasks, return_exceptions=True)
+    merged: dict[str, dict[str, Any]] = {}
+    for response in responses:
+        if isinstance(response, Exception):
+            print(f"CareerAI targeted job API request failed: {str(response)[:200]}")
+            continue
+        source, rows = response
+        for raw in rows:
+            item = _normalize_public_api_job(source, raw)
+            if item:
+                merged[item["id"]] = item
+
+    jobs = list(merged.values())
+    _public_job_api_query_cache[cache_key] = {"created": now, "jobs": jobs}
+    return jobs
+
+
 # ---------------------------------------------------------
 # YOUTH4WORK JOB COLLECTION
 # ---------------------------------------------------------
@@ -812,96 +965,137 @@ async def collect_google_news_rss(
                     combined,
                     re.I,
                 ))
-                competing_city = bool(re.search(
-                    r"\b(hyderabad|chennai|pune|mumbai|delhi|noida|"
-                    r"gurugram|gurgaon|kolkata|jaipur|ahmedabad)\b",
-                    local_text,
-                    re.I,
-                ))
-                explicit_bengaluru_query = bool(re.search(
-                    r"\b(bengaluru|bangalore)\b",
-                    query,
-                    re.I,
-                ))
+                cdef job_search_variants(keyword: str) -> list[str]:
+    normalized = re.sub(r"[^a-z0-9]+", " ", keyword.lower()).strip()
+    compact = normalized.replace(" ", "")
+    variants = [keyword.strip()]
 
-                if not (
-                    has_bengaluru_location
-                    or known_bengaluru_employer
-                    or (
-                        is_targeted
-                        and is_targeted_match
-                        and explicit_bengaluru_query
-                        and not competing_city
-                    )
-                ):
-                    continue
+    if compact in {"nonvoice", "nonvoicejobs"} or "non voice" in normalized:
+        variants.extend(["non voice", "email support", "chat support"])
+    elif "chat" in normalized:
+        variants.extend(["chat support", "chat process", "live chat"])
+    elif "email" in normalized:
+        variants.extend(["email support", "email process", "non voice"])
+    elif "kyc" in compact or "know your customer" in normalized:
+        variants.extend(["KYC", "AML", "customer due diligence"])
+    elif "customer" in normalized and ("support" in normalized or "service" in normalized):
+        variants.extend(["customer support", "customer service", "support associate"])
+    elif "back office" in normalized or "backoffice" in compact:
+        variants.extend(["back office", "back-office executive", "back office operations"])
+    elif "process associate" in normalized:
+        variants.extend(["process associate", "process executive", "transaction processing"])
+    elif "data entry" in normalized:
+        variants.extend(["data entry", "data entry operator", "data operator"])
+    elif normalized == "bpo":
+        variants.extend(["BPO", "business process outsourcing", "process associate"])
+    elif "data analyst" in normalized or "data analytics" in normalized:
+        variants.extend(["data analyst", "data analytics", "BI analyst"])
+    elif "work from home" in normalized or normalized in {"remote", "wfh"}:
+        variants.extend(["work from home", "remote", "WFH"])
+    elif "software" in normalized and ("developer" in normalized or "engineer" in normalized):
+        variants.extend(["software developer", "software engineer", "application developer"])
+    elif "operation" in normalized:
+        variants.extend(["operations", "operations associate", "operations executive"])
+    elif "finance" in normalized:
+        variants.extend(["finance", "financial analyst", "accounts executive"])
+    elif "sales" in normalized:
+        variants.extend(["sales", "sales executive", "business development"])
+    elif normalized == "hr" or "human resource" in normalized:
+        variants.extend(["HR", "human resources", "talent acquisition"])
 
-                raw = {
-                    "id": "google-news-" + link,
-                    "title": title,
-                    "company": "Employer not specified",
-                    "city": "Bengaluru",
-                    "type": (
-                        "Walk-in interview" if is_walkin else
-                        "Internship announcement" if is_internship else
-                        "Job announcement"
-                    ),
-                    "summary": description,
-                    "description": description,
-                    "postedDate": entry.findtext("pubDate") or "",
-                    "url": link,
-                    "skills": "",
-                }
-                normalized = normalize_jobs([raw])
-                if normalized:
-                    item = normalized[0]
-                    publisher = entry.find("source")
-                    publisher_name = (
-                        (publisher.text or "").strip()
-                        if publisher is not None
-                        else ""
-                    )
-                    item["source"] = (
-                        f"Google News RSS · {publisher_name}"
-                        if publisher_name
-                        else "Google News RSS"
-                    )
-                    item["availability_status"] = "unverified"
-                    feed_jobs[item["id"]] = item
+    result = []
+    seen = set()
+    for value in variants:
+        key = re.sub(r"[^a-z0-9]+", " ", value.lower()).strip()
+        if key and key not in seen:
+            seen.add(key)
+            result.append(value)
+    return result
 
-            return list(feed_jobs.values())
-        except Exception as exc:
-            print(f"CareerAI RSS query failed ({query}): {str(exc)[:180]}")
-            return []
 
-    batches = await asyncio.gather(*(
-        read_feed(feed_type, query)
-        for query, feed_type in unique_queries.items()
-    ))
+def _job_intent_matches(job: dict[str, Any], keyword: str) -> bool:
+    query = re.sub(r"[^a-z0-9]+", " ", keyword.lower()).strip()
+    text = " ".join(str(job.get(field, "") or "") for field in (
+        "title", "skills", "description", "employment_type", "category",
+    )).lower()
+    text = re.sub(r"[^a-z0-9]+", " ", text)
+    title = re.sub(r"[^a-z0-9]+", " ", str(job.get("title", "")).lower())
 
-    merged: dict[str, dict[str, Any]] = {}
-    for batch in batches:
-        for item in batch:
-            merged[item["id"]] = item
+    def has(*phrases: str) -> bool:
+        return any(re.sub(r"[^a-z0-9]+", " ", phrase.lower()) in text for phrase in phrases)
 
-    jobs = list(merged.values())
+    if query in {"non voice", "nonvoice", "non voice jobs"}:
+        voice_only = has("voice process", "telecalling", "call center", "call centre", "inbound calls", "outbound calls")
+        return has("non voice", "email support", "chat support", "chat process", "live chat") and not voice_only
+    if query in {"chat support", "chat process", "live chat"}:
+        return has("chat support", "chat process", "live chat", "online chat", "customer chat")
+    if query in {"email support", "email process", "email"}:
+        return has("email support", "email process", "email customer service", "email and chat")
+    if query in {"kyc", "kyc analyst", "aml", "customer due diligence"}:
+        return has("kyc", "know your customer", "anti money laundering", "aml", "customer due diligence", "due diligence")
+    if query in {"customer support", "customer service", "support associate"}:
+        return has("customer support", "customer service", "support associate", "customer experience", "client support")
+    if query in {"back office", "back office operations", "back office executive"}:
+        return has("back office", "back-office")
+    if query in {"process associate", "process executive", "transaction processing"}:
+        return has("process associate", "process executive", "transaction processing")
+    if query in {"data entry", "data entry operator", "data operator"}:
+        return has("data entry", "data-entry", "data operator")
+    if query in {"bpo", "business process outsourcing"}:
+        return has("bpo", "business process outsourcing", "process associate", "voice process", "non voice process")
+    if query in {"data analyst", "data analytics", "bi analyst"}:
+        return has("data analyst", "data analytics analyst", "business intelligence analyst", "bi analyst")
+    if query in {"work from home", "remote", "wfh"}:
+        return "remote" in str(job.get("location", "")).lower() or has("work from home", "work-from-home", "remote", "wfh")
+    if query in {"software developer", "software engineer", "application developer"}:
+        return has("software developer", "software engineer", "application developer", "web developer", "frontend developer", "front end developer", "backend developer", "back end developer", "full stack developer", "python developer", "java developer", "mobile app developer", "programmer")
+    if query in {"operations", "operations associate", "operations executive"}:
+        return has("operations", "operations associate", "operations executive", "business operations")
+    if query in {"finance", "financial analyst", "accounts executive"}:
+        return has("finance", "financial analyst", "accounts executive", "accountant", "accounts payable", "accounts receivable", "reconciliation")
+    if query in {"sales", "sales executive", "business development"}:
+        return has("sales", "business development", "account executive")
+    if query in {"hr", "human resources", "talent acquisition"}:
+        return has("human resources", "hr executive", "hr operations", "recruiter", "talent acquisition", "recruitment")
+    if query in {"walk in", "walk in interview", "walk in drive"}:
+        return has("walk in", "walk in interview", "walk in drive")
+    if query in text or query in title:
+        return True
+    return False
 
-    if jobs:
-        cache_entries[cache_key] = {
-            "created": now,
-            "jobs": jobs,
+
+def job_matches_search(job: dict[str, Any], variants: list[str]) -> bool:
+    original = variants[0] if variants else ""
+    normalized_original = re.sub(r"[^a-z0-9]+", " ", original.lower()).strip()
+    known_intents = {
+        "non voice", "nonvoice", "chat support", "email support", "kyc",
+        "customer support", "customer service", "back office", "process associate",
+        "data entry", "bpo", "data analyst", "work from home", "remote", "wfh",
+        "software developer", "software engineer", "operations", "finance",
+        "sales", "hr", "walk in", "walk in interview",
+    }
+    if normalized_original in known_intents:
+        if normalized_original in {"nonvoice"}:
+            normalized_original = "non voice"
+        return _job_intent_matches(job, normalized_original)
+
+    matched_query = str(job.get("matched_query", "") or "").strip().lower()
+    if str(job.get("source", "")).lower() == "youth4work" and matched_query:
+        normalized_query = re.sub(r"[^a-z0-9]+", " ", matched_query).strip()
+        normalized_variants = {
+            re.sub(r"[^a-z0-9]+", " ", item.lower()).strip()
+            for item in variants
         }
-        return jobs
+        if normalized_query in normalized_variants:
+            return True
 
-    # Reuse only a previous successful result for this exact query/category,
-    # and only for one day. Do not store a transient empty Google response.
-    if cached_jobs and cache_age < 86400:
-        return cached_jobs
-
-    cache_entries[cache_key] = {
-        "created": now,
-        "jobs": [],
-        "empty": True,
+    text = " ".join(str(job.get(field, "") or "") for field in (
+        "title", "company", "location", "skills", "description", "source", "employment_type",
+    )).lower()
+    normalized_text = re.sub(r"[^a-z0-9]+", " ", text)
+    words = normalized_original.split()
+    return bool(normalized_original and all(word in normalized_text.split() for word in words))
+y": True,
     }
     return []
 
@@ -1114,36 +1308,35 @@ async def get_jobs(
     keyword = search.strip()
 
     if keyword:
-        if category == "internship":
-            source_types = ["internship"]
-        elif category in {"job", "walk-in"}:
-            source_types = [
-                "full-time",
-                "part-time",
-                "work-from-home",
-            ]
-        else:
-            source_types = list(JOB_TYPES)
-
         variants = job_search_variants(keyword)
-        search_terms = list(dict.fromkeys([keyword, *variants[1:2]]))
-        searches = [
-            (job_type, term)
-            for job_type in source_types
-            for term in search_terms
-        ]
+        search_terms = variants[:3]
+        source_types = (
+            ["internship"]
+            if category == "internship"
+            else None
+        )
 
+        youth_searches = [
+            (job_type, term)
+            for job_type in (
+                ["internship"] if category == "internship"
+                else ["full-time", "part-time", "work-from-home"]
+            )
+            for term in search_terms[:2]
+        ]
         youth_task = asyncio.gather(*(
             collect_jobs(job_type, max_pages=1, query=term)
-            for job_type, term in searches
+            for job_type, term in youth_searches
         ), return_exceptions=True)
-        rss_task = collect_google_news_rss(
-            search=keyword,
-            category=category,
+        rss_task = collect_google_news_rss(search=keyword, category=category)
+        public_task = collect_public_job_api_search(
+            search_terms,
+            job_type="internship" if category == "internship" else None,
         )
-        youth_batches, rss_result = await asyncio.gather(
+        youth_batches, rss_result, public_result = await asyncio.gather(
             youth_task,
             rss_task,
+            public_task,
             return_exceptions=True,
         )
 
@@ -1156,14 +1349,16 @@ async def get_jobs(
         listings = normalize_jobs(raw_matches)
         if isinstance(rss_result, list):
             listings.extend(rss_result)
+        if isinstance(public_result, list):
+            listings.extend(public_result)
 
-        # If live sources have no result, inspect only previously collected
-        # listings. Never start a second multi-page crawl on an empty search.
-        if not listings and category == "job":
+        # Preserve a useful cache fallback, but never let it override fresh matches.
+        if not listings:
             cached_jobs = []
             for job_type in JOB_TYPES:
                 cached_jobs.extend(_jobs_cache.get(job_type, []))
             cached_jobs.extend(_rss_cache.get("jobs", []))
+            cached_jobs.extend(_public_job_api_cache.get("jobs", []))
             listings.extend(
                 item for item in cached_jobs
                 if job_matches_search(item, variants)

@@ -868,9 +868,10 @@ function App() {
             </section>
           ) : (
             <FeatureWorkspace
-              section={active}
-              initialSearch={search}
-            />
+  section={active}
+  initialSearch={search}
+  onHome={() => selectSection("Overview")}
+/>
           )}
 
           {showHelp && (

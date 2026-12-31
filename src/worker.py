@@ -26,6 +26,8 @@ CACHE_TTL_SECONDS = 300
 _jobs_cache: dict[str, Any] = {
     "created": 0,
     "full-time": [],
+    "part-time": [],
+    "work-from-home": [],
     "internship": [],
 }
 

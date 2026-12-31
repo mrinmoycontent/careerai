@@ -37,6 +37,10 @@ GOOGLE_NEWS_RSS_QUERIES = [
     ("walk-in", "Bengaluru walk-in interview vacancies when:7d"),
     ("walk-in", "Bangalore walk-in drive recruitment when:7d"),
     ("job", "Bengaluru jobs hiring vacancy recruitment when:7d"),
+    ("job", '"non voice" Bengaluru jobs hiring when:7d'),
+    ("job", '"chat support" Bengaluru jobs hiring when:7d'),
+    ("job", '"KYC analyst" Bengaluru jobs hiring when:7d'),
+    ("job", '"work from home" Bengaluru jobs hiring when:7d'),
     ("internship", "Bengaluru internship openings hiring when:7d"),
 ]
 GOOGLE_NEWS_RSS_BASE = "https://news.google.com/rss/search"
@@ -726,6 +730,12 @@ def job_search_variants(keyword: str) -> list[str]:
 
 
 def job_matches_search(job: dict[str, Any], variants: list[str]) -> bool:
+    # Youth4work has already matched the query against the full posting
+    # description, title and skills. Its public results omit that full text,
+    # so filtering these results again would discard valid matches.
+    if str(job.get("source", "")).lower() == "youth4work":
+        return True
+
     fields = (
         "title",
         "company",

@@ -106,7 +106,10 @@ def clean_job_url(value: Any) -> str | None:
 
 
 def classify_job(job: dict[str, Any]) -> str:
-    text = f"{job.get('title', '')} {job.get('type', '')}".lower()
+    text = " ".join(
+        str(job.get(key, "") or "")
+        for key in ("title", "type", "summary", "description")
+    ).lower()
 
     if re.search(r"\b(walk[\s-]?in|walk[\s-]?interview)\b", text):
         return "walk-in"

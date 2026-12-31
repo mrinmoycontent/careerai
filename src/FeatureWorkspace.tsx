@@ -570,9 +570,9 @@ export default function FeatureWorkspace({
           )}
 
           <p className="text-xs text-slate-500">
-            Listings are retrieved from Youth4work and filtered to Bengaluru.
-            CareerAI does not independently verify job availability or hiring
-            status.
+            Listings are retrieved from Youth4work and Google News RSS for Bengaluru.
+            RSS announcements are not employer-verified; always check the original
+            notice before applying or attending.
           </p>
         </div>
       )}
@@ -816,14 +816,14 @@ export default function FeatureWorkspace({
               Walk-in source status
             </h2>
             <p className="mt-2 text-sm text-amber-900">
-              CareerAI searches Youth4work for walk-in announcements. It
-              will show results only when the source actually lists them.
-              It does not create or guess interview dates.
+              CareerAI checks Youth4work and free Google News RSS for Bengaluru walk-in announcements.
+              RSS items link to the original publisher and are marked unverified.
+              Check the employer's original notice for the final date, venue and eligibility.
             </p>
             <button
               type="button"
               className={`${buttonClass} mt-4`}
-              onClick={() => void loadJobs("walk-in", 1)}
+              onClick={() => void loadJobs("", 1)}
               disabled={jobsLoading}
             >
               Search walk-ins

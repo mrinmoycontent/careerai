@@ -29,6 +29,19 @@ import {
   type JobCategory,
 } from "./lib/api";
 
+function cleanAssistantReply(reply: string): string {
+  return reply
+    .replace(/\r\n?/g, "\n")
+    .replace(/^#{1,6}\s*/gm, "")
+    .replace(/\*\*(.*?)\*\*/g, "$1")
+    .replace(/__(.*?)__/g, "$1")
+    .replace(/^\s*[-*]\s+/gm, "• ")
+    .replace(/^\s*>\s?/gm, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim()
+    .replace(/^(certainly|absolutely|of course)[,!\s]+/i, "");
+}
+
 type WorkspaceSection =
   | "Find Jobs"
   | "Internships"
@@ -79,6 +92,8 @@ const JOB_SHORTCUTS = [
   "Data entry",
   "BPO",
   "Data analyst",
+  "Work from home",
+  "Remote",
   "Software developer",
   "Operations",
   "Finance",
@@ -159,6 +174,11 @@ function JobCard({ job }: { job: CareerJob }) {
       {job.skills && (
         <p className="mt-3 text-sm text-slate-600">
           <strong>Skills:</strong> {job.skills}
+        </p>
+      )}
+      {job.description && (
+        <p className="mt-3 line-clamp-3 text-sm leading-6 text-slate-600">
+          {job.description}
         </p>
       )}
 
@@ -348,7 +368,7 @@ export default function FeatureWorkspace({
           role: "assistant",
           content:
             typeof result.reply === "string"
-              ? result.reply
+              ? cleanAssistantReply(result.reply)
               : "CareerAI did not return a reply.",
         },
       ]);

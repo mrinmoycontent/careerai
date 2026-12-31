@@ -560,7 +560,6 @@ export default function FeatureWorkspace({
             </button>
           </form>
 
-          {section !== "Walk-in Interviews" && (
             <div className="rounded-2xl border border-slate-200 bg-white p-4">
               <p className="mb-3 text-sm font-semibold text-slate-800">
                 {section === "Internships"
@@ -586,8 +585,6 @@ export default function FeatureWorkspace({
                 ))}
               </div>
             </div>
-          )}
-
           <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-slate-600">
             <span>
               {jobsLoading

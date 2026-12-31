@@ -202,19 +202,25 @@ async def external_json(
 async def collect_jobs(
     job_type: str,
     max_pages: int = 7,
+    query: str = "",
 ) -> list[dict[str, Any]]:
     all_jobs: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
 
     for page in range(1, max_pages + 1):
+        payload = {
+            "city": "Bangalore",
+            "type": job_type,
+            "page": page,
+        }
+
+        if query.strip():
+            payload["query"] = query.strip()[:100]
+
         data = await external_json(
             YOUTH4WORK_URL,
             method="POST",
-            payload={
-                "city": "Bangalore",
-                "type": job_type,
-                "page": page,
-            },
+            payload=payload,
         )
 
         results = data.get("results", [])
@@ -229,6 +235,7 @@ async def collect_jobs(
         if not data.get("hasMore", False) or not results:
             break
 
+    return all_jobs
     return all_jobs
 
 

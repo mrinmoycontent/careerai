@@ -120,6 +120,7 @@ function App() {
   const [mobileMenu, setMobileMenu] = useState(false);
   const [search, setSearch] = useState("");
   const [resumeName, setResumeName] = useState("");
+  const [uploadedResumeFile, setUploadedResumeFile] = useState<File | null>(null);
   const [showHelp, setShowHelp] = useState(false);
 
   const [resumeResult, setResumeResult] =
@@ -186,6 +187,7 @@ function App() {
   };
 
   const handleResumeUpload = async (file: File) => {
+    setUploadedResumeFile(file);
     setResumeName(file.name);
     setResumeLoading(true);
     setResumeError("");
@@ -858,10 +860,13 @@ function App() {
             </section>
           ) : (
             <FeatureWorkspace
-  section={active}
-  initialSearch={search}
-  onHome={() => selectSection("Overview")}
-/>
+              section={active}
+              initialSearch={search}
+              onHome={() => selectSection("Overview")}
+              resumeFile={uploadedResumeFile}
+              onResumeFileChange={setUploadedResumeFile}
+              onResumeFileClear={() => setUploadedResumeFile(null)}
+            />
           )}
 
           {showHelp && (

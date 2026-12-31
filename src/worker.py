@@ -1,3 +1,4 @@
+import asyncio
 import json
 import re
 import time
@@ -30,11 +31,14 @@ YOUTH4WORK_URL = (
     "https://mcp.youth4work.com/api/v1/public/tools/search_jobs"
 )
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-GOOGLE_NEWS_RSS_QUERIES = {
-    "walk-in": "walk in interview Bengaluru when:7d",
-    "job": "Bengaluru jobs hiring vacancy recruitment when:7d",
-    "internship": "Bengaluru internship openings hiring when:7d",
-}
+GOOGLE_NEWS_RSS_QUERIES = [
+    ("walk-in", "Bengaluru walk-in interview when:7d"),
+    ("walk-in", "Bangalore walkin interview when:7d"),
+    ("walk-in", "Bangalore walk-in drive when:7d"),
+    ("walk-in", "Bengaluru walk-in jobs when:7d"),
+    ("job", "Bengaluru jobs hiring vacancy recruitment when:7d"),
+    ("internship", "Bengaluru internship openings hiring when:7d"),
+]
 GOOGLE_NEWS_RSS_BASE = "https://news.google.com/rss/search"
 
 MAX_RESUME_BYTES = 5 * 1024 * 1024
@@ -430,13 +434,12 @@ async def collect_jobs(
 
 
 async def collect_google_news_rss() -> list[dict[str, Any]]:
-    """Free public RSS feed. No Google API key or paid job API is needed."""
+    """Free Google News RSS searches scoped to Bengaluru; no API key needed."""
     now = time.time()
     if now - float(_rss_cache.get("created", 0)) < CACHE_TTL_SECONDS:
         return list(_rss_cache.get("jobs", []))
 
-    collected: dict[str, dict[str, Any]] = {}
-    for feed_type, query in GOOGLE_NEWS_RSS_QUERIES.items():
+    async def read_feed(feed_type: str, query: str) -> list[dict[str, Any]]:
         params = urlencode({
             "q": query,
             "hl": "en-IN",
@@ -449,28 +452,37 @@ async def collect_google_news_rss() -> list[dict[str, Any]]:
                 {"User-Agent": "CareerAI RSS reader"},
             )
             root = ET.fromstring(xml_body)
+            feed_jobs: dict[str, dict[str, Any]] = {}
             for entry in root.findall(".//item"):
                 title = entry.findtext("title") or ""
                 description = re.sub(
                     r"(?s)<[^>]+>", " ",
                     entry.findtext("description") or "",
                 )
-                description = re.sub(r"\s+", " ", description).strip()
+                description = re.sub(r"\\s+", " ", description).strip()
                 combined = f"{title} {description}"
                 link = (entry.findtext("link") or "").strip()
                 if not link:
                     continue
-                if not re.search(r"\b(bengaluru|bangalore)\b", combined, re.I):
-                    continue
 
-                is_walkin = bool(re.search(r"\bwalk[ -]?in\b|walk-in interview", combined, re.I))
-                is_internship = bool(re.search(r"\b(internship|intern|trainee)\b", combined, re.I))
+                # Feed query includes Bengaluru/Bangalore. Do not require the
+                # publisher to repeat the city in the title or short snippet.
+                is_walkin = bool(re.search(
+                    r"\\bwalk[ -]?in\\b|walk-in interview|walkin",
+                    combined,
+                    re.I,
+                ))
+                is_internship = bool(re.search(
+                    r"\\b(internship|intern|trainee)\\b",
+                    combined,
+                    re.I,
+                ))
                 if feed_type == "walk-in" and not is_walkin:
                     continue
                 if feed_type == "internship" and not is_internship:
                     continue
                 if feed_type == "job" and not re.search(
-                    r"\b(job|jobs|hiring|vacanc(?:y|ies)|recruitment|opening|career)\b",
+                    r"\\b(job|jobs|hiring|vacanc(?:y|ies)|recruitment|opening|career)\\b",
                     combined,
                     re.I,
                 ):
@@ -497,13 +509,21 @@ async def collect_google_news_rss() -> list[dict[str, Any]]:
                     item = normalized[0]
                     item["source"] = "Google News RSS"
                     item["availability_status"] = "unverified"
-                    collected[item["id"]] = item
+                    feed_jobs[item["id"]] = item
+            return list(feed_jobs.values())
         except Exception:
-            # A temporary RSS fetch error should not block Youth4work results
-            # or the other Google News searches.
-            continue
+            return []
 
-    jobs = list(collected.values())
+    batches = await asyncio.gather(*(
+        read_feed(feed_type, query)
+        for feed_type, query in GOOGLE_NEWS_RSS_QUERIES
+    ))
+    merged: dict[str, dict[str, Any]] = {}
+    for batch in batches:
+        for item in batch:
+            merged[item["id"]] = item
+
+    jobs = list(merged.values())
     _rss_cache.update({"created": now, "jobs": jobs})
     return jobs
 
@@ -646,22 +666,21 @@ async def get_jobs(
         listings = normalize_jobs(raw_matches)
 
     elif category == "walk-in":
-        raw_matches = []
-
-        for job_type in (
-            "full-time",
-            "part-time",
-            "work-from-home",
-        ):
-            for term in ("walk-in", "walk in"):
-                raw_matches.extend(
-                    await collect_jobs(
-                        job_type,
-                        max_pages=2,
-                        query=term,
-                    )
-                )
-
+        searches = [
+            (job_type, term)
+            for job_type in ("full-time", "part-time", "work-from-home")
+            for term in ("walk-in", "walk in", "walkin")
+        ]
+        batches = await asyncio.gather(*(
+            collect_jobs(job_type, max_pages=2, query=term)
+            for job_type, term in searches
+        ), return_exceptions=True)
+        raw_matches = [
+            item
+            for batch in batches
+            if isinstance(batch, list)
+            for item in batch
+        ]
         listings = normalize_jobs(raw_matches)
 
     else:
@@ -1058,13 +1077,16 @@ async def careerai_chat(payload: dict):
         raise HTTPException(status_code=400, detail="Send at least one valid user message.")
 
     system_prompt = """
-You are CareerAI, a practical career assistant for job seekers in India.
-Answer the user's exact question in clear, beginner-friendly language.
-Prioritize Bengaluru opportunities when relevant.
-Give actionable resume, interview, job-search and career guidance.
-Never invent live vacancies, employers, salaries, interview dates or recruiter requirements.
-Be transparent when information needs to be verified.
-For current vacancies, guide the user to CareerAI's Find Jobs section.
+You are CareerAI, a helpful and experienced career coach for job seekers in India.
+Speak naturally and answer the exact question first. Do not repeat the question.
+Use clear, specific advice that a job seeker can act on immediately.
+Prioritize Bengaluru and remote-in-India roles when relevant.
+For resumes, give concrete improvements and examples instead of generic praise.
+For interviews, give realistic sample answers and preparation steps.
+For job searches, use only the opportunities available in CareerAI and never invent employers, vacancies, salaries, dates or venues.
+Be honest when a detail is not confirmed.
+Avoid canned openings such as "Certainly", "Here is a comprehensive overview", or "As an AI".
+Use short plain-text paragraphs. Do not output Markdown markers, decorative headings, or repetitive disclaimers. Use numbered steps only when the user asks for steps.
 """.strip()
 
     try:

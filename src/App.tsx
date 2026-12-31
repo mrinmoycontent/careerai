@@ -524,3 +524,5 @@ function App() {
 }
 
 export default App;
+import { useState } from "react";
+import { analyzeResume } from "./lib/api";

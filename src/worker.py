@@ -338,13 +338,17 @@ async def external_text(
         request_headers,
         dict_converter=Object.fromEntries,
     )
-    response = await js.fetch(
-        url,
-        method="GET",
-        headers=js_headers,
-        redirect="follow",
+    response = await asyncio.wait_for(
+        js.fetch(
+            url,
+            method="GET",
+            headers=js_headers,
+            redirect="follow",
+            signal=js.AbortSignal.timeout(5500),
+        ),
+        timeout=6,
     )
-    body = await response.text()
+    body = await asyncio.wait_for(response.text(), timeout=3)
     if not response.ok:
         raise RuntimeError(
             f"RSS source returned HTTP {response.status}: {body[:250]}"
@@ -391,12 +395,13 @@ async def external_json(
     if payload is not None:
         fetch_options["body"] = json.dumps(payload)
 
-    response = await js.fetch(
-        url,
-        **fetch_options,
+    fetch_options["signal"] = js.AbortSignal.timeout(5500)
+    response = await asyncio.wait_for(
+        js.fetch(url, **fetch_options),
+        timeout=6,
     )
 
-    body = await response.text()
+    body = await asyncio.wait_for(response.text(), timeout=3)
 
     if not response.ok:
         raise RuntimeError(
@@ -927,13 +932,7 @@ async def get_jobs(
     if keyword:
         if category == "internship":
             source_types = ["internship"]
-        elif category == "job":
-            source_types = [
-                "full-time",
-                "part-time",
-                "work-from-home",
-            ]
-        elif category == "walk-in":
+        elif category in {"job", "walk-in"}:
             source_types = [
                 "full-time",
                 "part-time",
@@ -949,24 +948,40 @@ async def get_jobs(
             for job_type in source_types
             for term in search_terms
         ]
-        batches = await asyncio.gather(*(
+
+        youth_task = asyncio.gather(*(
             collect_jobs(job_type, max_pages=1, query=term)
             for job_type, term in searches
         ), return_exceptions=True)
+        rss_task = collect_google_news_rss(
+            search=keyword,
+            category=category,
+        )
+        youth_batches, rss_result = await asyncio.gather(
+            youth_task,
+            rss_task,
+            return_exceptions=True,
+        )
 
         raw_matches = [
             item
-            for batch in batches
+            for batch in (youth_batches if isinstance(youth_batches, list) else [])
             if isinstance(batch, list)
             for item in batch
         ]
         listings = normalize_jobs(raw_matches)
+        if isinstance(rss_result, list):
+            listings.extend(rss_result)
 
-        if category == "job" and not listings:
-            broad_listings = await get_all_listings()
-            variants = job_search_variants(keyword)
+        # If live sources have no result, inspect only previously collected
+        # listings. Never start a second multi-page crawl on an empty search.
+        if not listings and category == "job":
+            cached_jobs = []
+            for job_type in JOB_TYPES:
+                cached_jobs.extend(_jobs_cache.get(job_type, []))
+            cached_jobs.extend(_rss_cache.get("jobs", []))
             listings.extend(
-                item for item in broad_listings
+                item for item in cached_jobs
                 if job_matches_search(item, variants)
             )
 
@@ -979,26 +994,29 @@ async def get_jobs(
                 "work-from-home",
             )
         ]
-        batches = await asyncio.gather(*(
-            collect_jobs(job_type, max_pages=2, query=term)
+        youth_task = asyncio.gather(*(
+            collect_jobs(job_type, max_pages=1, query=term)
             for job_type, term in searches
         ), return_exceptions=True)
+        rss_task = collect_google_news_rss(category="walk-in")
+        youth_batches, rss_result = await asyncio.gather(
+            youth_task,
+            rss_task,
+            return_exceptions=True,
+        )
+
         raw_matches = [
             item
-            for batch in batches
+            for batch in (youth_batches if isinstance(youth_batches, list) else [])
             if isinstance(batch, list)
             for item in batch
         ]
         listings = normalize_jobs(raw_matches)
+        if isinstance(rss_result, list):
+            listings.extend(rss_result)
 
     else:
         listings = await get_all_listings()
-
-    if category == "walk-in" or keyword:
-        listings.extend(await collect_google_news_rss(
-            search=keyword,
-            category=category,
-        ))
 
     if keyword:
         variants = job_search_variants(keyword)

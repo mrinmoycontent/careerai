@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { analyzeResume, checkBackend } from "./lib/api";
+import FeatureWorkspace from "./FeatureWorkspace";
 import {
   ArrowDownRight,
   ArrowRight,
@@ -124,6 +125,7 @@ function App() {
 
   const [resumeResult, setResumeResult] =
     useState<Record<string, unknown> | null>(null);
+
   const [resumeLoading, setResumeLoading] = useState(false);
   const [resumeError, setResumeError] = useState("");
 
@@ -144,12 +146,15 @@ function App() {
     try {
       localStorage.setItem(
         "careerai.settings.v1",
-        JSON.stringify(settings)
+        JSON.stringify(settings),
       );
-      setSettingsMessage("Your preferences have been saved in this browser.");
+
+      setSettingsMessage(
+        "Your preferences have been saved in this browser.",
+      );
     } catch {
       setSettingsMessage(
-        "Could not save preferences. Check your browser storage settings."
+        "Could not save preferences. Check your browser storage settings.",
       );
     }
   };
@@ -166,14 +171,15 @@ function App() {
 
     try {
       const result = await checkBackend();
+
       setBackendMessage(
-        `Connected successfully. Backend status: ${result.status}`
+        `Connected successfully. Backend status: ${result.status}`,
       );
     } catch (error) {
       setBackendMessage(
         error instanceof Error
           ? error.message
-          : "Could not connect to the CareerAI backend."
+          : "Could not connect to the CareerAI backend.",
       );
     } finally {
       setBackendChecking(false);
@@ -193,7 +199,7 @@ function App() {
       setResumeError(
         error instanceof Error
           ? error.message
-          : "Resume analysis failed. Please try again."
+          : "Resume analysis failed. Please try again.",
       );
     } finally {
       setResumeLoading(false);
@@ -210,7 +216,11 @@ function App() {
         />
       )}
 
-      <aside className={`career-sidebar ${mobileMenu ? "sidebar-open" : ""}`}>
+      <aside
+        className={`career-sidebar ${
+          mobileMenu ? "sidebar-open" : ""
+        }`}
+      >
         <div className="brand">
           <div className="brand-mark">
             <span>C</span>
@@ -221,7 +231,9 @@ function App() {
             <div className="brand-name">
               career<span>ai.</span>
             </div>
-            <div className="brand-caption">CAREER INTELLIGENCE</div>
+            <div className="brand-caption">
+              CAREER INTELLIGENCE
+            </div>
           </div>
 
           <button
@@ -239,7 +251,10 @@ function App() {
           <span className="location-dot" />
         </div>
 
-        <nav className="sidebar-nav" aria-label="Main navigation">
+        <nav
+          className="sidebar-nav"
+          aria-label="Main navigation"
+        >
           {groups.map((group) => (
             <div className="nav-group" key={group}>
               <p className="nav-heading">{group}</p>
@@ -253,13 +268,20 @@ function App() {
                   return (
                     <button
                       key={item.label}
-                      className={`nav-item ${selected ? "nav-active" : ""}`}
+                      className={`nav-item ${
+                        selected ? "nav-active" : ""
+                      }`}
                       onClick={() => selectSection(item.label)}
-                      aria-current={selected ? "page" : undefined}
+                      aria-current={
+                        selected ? "page" : undefined
+                      }
                     >
                       <Icon size={17} strokeWidth={1.8} />
                       <span>{item.label}</span>
-                      {selected && <span className="nav-indicator" />}
+
+                      {selected && (
+                        <span className="nav-indicator" />
+                      )}
                     </button>
                   );
                 })}
@@ -276,7 +298,8 @@ function App() {
             <div>
               <strong>Built for your next move.</strong>
               <p>
-                Discover opportunities. Understand your skills. Move forward.
+                Discover opportunities. Understand your skills.
+                Move forward.
               </p>
             </div>
           </div>
@@ -286,11 +309,16 @@ function App() {
               active === "Settings" ? "nav-active" : ""
             }`}
             onClick={() => selectSection("Settings")}
-            aria-current={active === "Settings" ? "page" : undefined}
+            aria-current={
+              active === "Settings" ? "page" : undefined
+            }
           >
             <Settings2 size={17} />
             <span>Settings</span>
-            {active === "Settings" && <span className="nav-indicator" />}
+
+            {active === "Settings" && (
+              <span className="nav-indicator" />
+            )}
           </button>
 
           <div className="sidebar-footer">
@@ -350,17 +378,24 @@ function App() {
                   </h1>
 
                   <p className="intro-description">
-                    A clearer view of your skills, opportunities and the
-                    steps that can move your career forward.
+                    A clearer view of your skills, opportunities
+                    and the steps that can move your career forward.
                   </p>
                 </div>
 
                 <div className="intro-side">
-                  <div className="date-label">YOUR SEARCH REGION</div>
-                  <div className="region-label">
-                    <MapPin size={17} /> Bengaluru
+                  <div className="date-label">
+                    YOUR SEARCH REGION
                   </div>
-                  <p>Jobs, internships and walk-ins in one place.</p>
+
+                  <div className="region-label">
+                    <MapPin size={17} />
+                    Bengaluru
+                  </div>
+
+                  <p>
+                    Jobs, internships and walk-ins in one place.
+                  </p>
                 </div>
               </section>
 
@@ -371,7 +406,14 @@ function App() {
 
                 <input
                   value={search}
-                  onChange={(event) => setSearch(event.target.value)}
+                  onChange={(event) =>
+                    setSearch(event.target.value)
+                  }
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      selectSection("Find Jobs");
+                    }
+                  }}
                   placeholder="What role or skill are you looking for?"
                   aria-label="Search roles and skills"
                 />
@@ -380,7 +422,8 @@ function App() {
                   onClick={() => selectSection("Find Jobs")}
                   className="search-submit"
                 >
-                  Explore opportunities <ArrowRight size={16} />
+                  Explore opportunities
+                  <ArrowRight size={16} />
                 </button>
               </section>
 
@@ -388,7 +431,9 @@ function App() {
                 <div className="primary-column">
                   <div className="section-heading">
                     <div>
-                      <div className="eyebrow">YOUR STARTING POINT</div>
+                      <div className="eyebrow">
+                        YOUR STARTING POINT
+                      </div>
                       <h2>Career workspace</h2>
                     </div>
 
@@ -429,7 +474,9 @@ function App() {
 
                   <div className="section-heading opportunities-heading">
                     <div>
-                      <div className="eyebrow">EXPLORE YOUR OPTIONS</div>
+                      <div className="eyebrow">
+                        EXPLORE YOUR OPTIONS
+                      </div>
                       <h2>Find your next opportunity</h2>
                     </div>
 
@@ -449,11 +496,13 @@ function App() {
                               ? "Find Jobs"
                               : item.type === "INTERNSHIP"
                                 ? "Internships"
-                                : "Walk-in Interviews"
+                                : "Walk-in Interviews",
                           )
                         }
                       >
-                        <div className={`company-symbol ${item.tone}`}>
+                        <div
+                          className={`company-symbol ${item.tone}`}
+                        >
                           {item.initials}
                         </div>
 
@@ -471,7 +520,9 @@ function App() {
                           </div>
                         </div>
 
-                        <div className="opportunity-type">{item.type}</div>
+                        <div className="opportunity-type">
+                          {item.type}
+                        </div>
 
                         <ArrowRight
                           size={17}
@@ -485,7 +536,8 @@ function App() {
                 <div className="secondary-column">
                   <section className="resume-panel">
                     <div className="panel-overline">
-                      <FileText size={16} /> CAREER PROFILE
+                      <FileText size={16} />
+                      CAREER PROFILE
                     </div>
 
                     <h2>
@@ -495,8 +547,8 @@ function App() {
                     </h2>
 
                     <p>
-                      Understand your skills and discover where your
-                      experience can take you.
+                      Understand your skills and discover where
+                      your experience can take you.
                     </p>
 
                     <label className="upload-zone">
@@ -513,7 +565,8 @@ function App() {
                         accept=".pdf,.docx"
                         disabled={resumeLoading}
                         onChange={(event) => {
-                          const file = event.currentTarget.files?.[0];
+                          const file =
+                            event.currentTarget.files?.[0];
 
                           if (file) {
                             void handleResumeUpload(file);
@@ -525,25 +578,35 @@ function App() {
                     </label>
 
                     {resumeLoading && (
-                      <p className="mt-3 text-sm" role="status">
+                      <p
+                        className="mt-3 text-sm"
+                        role="status"
+                      >
                         Analysing your resume...
                       </p>
                     )}
 
                     {resumeError && (
-                      <p className="mt-3 text-sm text-red-600" role="alert">
+                      <p
+                        className="mt-3 text-sm text-red-600"
+                        role="alert"
+                      >
                         {resumeError}
                       </p>
                     )}
 
                     {resumeResult && (
-                      <section className="mt-4 rounded-xl border border-slate-200 bg-white p-4">
+                      <section className="mt-4 rounded-xl border border-slate-200 bg-white p-4 text-slate-800">
                         <h3 className="font-semibold">
                           Resume analysis completed
                         </h3>
 
                         <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs">
-                          {JSON.stringify(resumeResult, null, 2)}
+                          {JSON.stringify(
+                            resumeResult,
+                            null,
+                            2,
+                          )}
                         </pre>
                       </section>
                     )}
@@ -554,7 +617,7 @@ function App() {
                         selectSection("Resume Intelligence")
                       }
                     >
-                      Explore resume intelligence{" "}
+                      Explore resume intelligence
                       <ArrowRight size={15} />
                     </button>
                   </section>
@@ -575,15 +638,18 @@ function App() {
                     </h3>
 
                     <p>
-                      Compare your skills with job requirements and
-                      identify practical learning gaps.
+                      Compare your skills with job requirements
+                      and identify practical learning gaps.
                     </p>
 
                     <button
                       className="insight-action"
-                      onClick={() => selectSection("Job Matching")}
+                      onClick={() =>
+                        selectSection("Job Matching")
+                      }
                     >
-                      Explore job matching <ArrowRight size={16} />
+                      Explore job matching
+                      <ArrowRight size={16} />
                     </button>
                   </section>
 
@@ -611,10 +677,13 @@ function App() {
 
               <div className="mt-8 max-w-2xl space-y-6">
                 <section className="rounded-2xl border border-slate-200 bg-white p-6">
-                  <h2 className="text-lg font-semibold">Job preferences</h2>
+                  <h2 className="text-lg font-semibold">
+                    Job preferences
+                  </h2>
 
                   <label className="mt-5 block text-sm font-medium">
                     Preferred location
+
                     <input
                       className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-3"
                       value={settings.location}
@@ -631,6 +700,7 @@ function App() {
 
                   <label className="mt-4 block text-sm font-medium">
                     Preferred roles or skills
+
                     <input
                       className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-3"
                       value={settings.keywords}
@@ -653,7 +723,8 @@ function App() {
                         onChange={(event) => {
                           setSettings({
                             ...settings,
-                            includeFullTime: event.target.checked,
+                            includeFullTime:
+                              event.target.checked,
                           });
                           setSettingsMessage("");
                         }}
@@ -668,7 +739,8 @@ function App() {
                         onChange={(event) => {
                           setSettings({
                             ...settings,
-                            includeInternships: event.target.checked,
+                            includeInternships:
+                              event.target.checked,
                           });
                           setSettingsMessage("");
                         }}
@@ -683,7 +755,8 @@ function App() {
                         onChange={(event) => {
                           setSettings({
                             ...settings,
-                            includeWalkIns: event.target.checked,
+                            includeWalkIns:
+                              event.target.checked,
                           });
                           setSettingsMessage("");
                         }}
@@ -698,7 +771,8 @@ function App() {
                         onChange={(event) => {
                           setSettings({
                             ...settings,
-                            includeRemote: event.target.checked,
+                            includeRemote:
+                              event.target.checked,
                           });
                           setSettingsMessage("");
                         }}
@@ -726,7 +800,10 @@ function App() {
                   </div>
 
                   {settingsMessage && (
-                    <p className="mt-3 text-sm" role="status">
+                    <p
+                      className="mt-3 text-sm"
+                      role="status"
+                    >
                       {settingsMessage}
                     </p>
                   )}
@@ -753,65 +830,28 @@ function App() {
                   </button>
 
                   {backendMessage && (
-                    <p className="mt-3 break-words text-sm" role="status">
+                    <p
+                      className="mt-3 break-words text-sm"
+                      role="status"
+                    >
                       {backendMessage}
                     </p>
                   )}
                 </section>
 
                 <p className="text-sm text-slate-500">
-                  These preferences are saved in this browser. They are not
-                  sent to a server and will not filter job results until the
-                  job-search API is connected to them.
+                  These preferences are saved in this browser.
+                  They are not sent to a server and will not
+                  filter job results until the job-search API
+                  is connected to them.
                 </p>
               </div>
             </section>
           ) : (
-            <section className="feature-page">
-              <div className="eyebrow">
-                <span className="eyebrow-line" />
-                CAREERAI WORKSPACE
-              </div>
-
-              <h1>{active}</h1>
-
-              <p className="feature-intro">
-                {active === "Find Jobs"
-                  ? "Explore job opportunities within Bengaluru."
-                  : active === "Internships"
-                    ? "Explore early-career opportunities within Bengaluru."
-                    : active === "Walk-in Interviews"
-                      ? "Find in-person hiring announcements in Bengaluru."
-                      : active === "Resume Intelligence"
-                        ? "Understand your resume, skills and areas for improvement."
-                        : active === "Job Matching"
-                          ? "Compare your skills with the requirements of job opportunities."
-                          : "Get help understanding your career options and next steps."}
-              </p>
-
-              <div className="feature-notice">
-                <div className="notice-symbol">
-                  <Sparkles size={20} />
-                </div>
-
-                <div>
-                  <h3>Feature integration required</h3>
-                  <p>
-                    This screen is a frontend entry point. Its live data and
-                    actions still need to be connected to the existing
-                    CareerAI API.
-                  </p>
-                </div>
-              </div>
-
-              <button
-                className="back-link"
-                onClick={() => selectSection("Overview")}
-              >
-                <ArrowRight size={16} className="back-arrow" />
-                Back to overview
-              </button>
-            </section>
+            <FeatureWorkspace
+              section={active}
+              initialSearch={search}
+            />
           )}
 
           {showHelp && (
@@ -826,15 +866,17 @@ function App() {
               <strong>CareerAI help</strong>
 
               <p>
-                Explore opportunities, review your skills and prepare
-                your next career move.
+                Explore opportunities, review your skills and
+                prepare your next career move.
               </p>
             </div>
           )}
 
           <footer className="page-footer">
             <span>CAREERAI © 2026</span>
-            <span>CAREER INTELLIGENCE · BENGALURU</span>
+            <span>
+              CAREER INTELLIGENCE · BENGALURU
+            </span>
           </footer>
         </div>
       </main>

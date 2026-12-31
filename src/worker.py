@@ -287,6 +287,7 @@ def normalize_jobs(
                 job.get("url") or job.get("applicationUrl") or job.get("applyUrl")
             ),
             "source": "Youth4work",
+            "matched_query": str(job.get("matched_query") or ""),
             "availability_status": "unverified",
             "last_checked": date.today().isoformat(),
         })
@@ -467,13 +468,78 @@ async def collect_jobs(
     return all_jobs
 
 
-async def collect_google_news_rss() -> list[dict[str, Any]]:
-    """Free Google News RSS searches scoped to Bengaluru; no API key needed."""
-    now = time.time()
-    if now - float(_rss_cache.get("created", 0)) < CACHE_TTL_SECONDS:
-        return list(_rss_cache.get("jobs", []))
+async def collect_google_news_rss(
+    search: str = "",
+    category: str = "",
+) -> list[dict[str, Any]]:
+    """Fetch Bengaluru job announcements from Google News RSS.
 
-    async def read_feed(feed_type: str, query: str) -> list[dict[str, Any]]:
+    Cache by search/category so an empty query cannot mask a targeted query.
+    Empty responses are never cached.
+    """
+    now = time.time()
+    clean_search = re.sub(
+        r"[^a-zA-Z0-9\\s-]",
+        " ",
+        search,
+    )
+    clean_search = " ".join(clean_search.split())[:70]
+    cache_key = f"{category or 'all'}:{clean_search.lower()}"
+    cache_entries = _rss_cache.setdefault("entries", {})
+    cached_entry = cache_entries.get(cache_key, {})
+    cached_jobs = list(cached_entry.get("jobs", []))
+    cache_age = now - float(cached_entry.get("created", 0))
+
+    if cached_jobs and cache_age < CACHE_TTL_SECONDS:
+        return cached_jobs
+
+    queries = list(GOOGLE_NEWS_RSS_QUERIES)
+
+    if category == "walk-in":
+        queries.extend([
+            ("walk-in", 'Bangalore "walk-in" drive recruitment when:7d'),
+            ("walk-in", 'Bengaluru "walk in" interview jobs when:7d'),
+            ("walk-in", 'Bangalore walkin interview vacancies when:7d'),
+            ("walk-in", '"walk-in interview" Bangalore hiring when:14d'),
+        ])
+
+    if clean_search and category == "walk-in":
+        queries.extend([
+            (
+                "walk-in",
+                f'"{clean_search}" Bengaluru walk-in interview when:14d',
+            ),
+            (
+                "walk-in",
+                f'"{clean_search}" Bangalore walk-in hiring when:14d',
+            ),
+        ])
+    elif clean_search:
+        feed_type = "internship" if category == "internship" else "job"
+        queries.extend([
+            (
+                feed_type,
+                f'"{clean_search}" Bengaluru jobs hiring when:14d',
+            ),
+            (
+                feed_type,
+                f'"{clean_search}" Bangalore vacancies recruitment when:14d',
+            ),
+        ])
+
+    unique_queries: dict[str, str] = {}
+    for feed_type, query in queries:
+        unique_queries.setdefault(query, feed_type)
+
+    base_query_set = {
+        query for _, query in GOOGLE_NEWS_RSS_QUERIES
+    }
+
+    async def read_feed(
+        feed_type: str,
+        query: str,
+    ) -> list[dict[str, Any]]:
+        is_targeted = bool(clean_search and query not in base_query_set)
         params = urlencode({
             "q": query,
             "hl": "en-IN",
@@ -487,38 +553,37 @@ async def collect_google_news_rss() -> list[dict[str, Any]]:
             )
             root = ET.fromstring(xml_body)
             feed_jobs: dict[str, dict[str, Any]] = {}
+
             for entry in root.findall(".//item"):
                 title = entry.findtext("title") or ""
                 description = re.sub(
-                    r"(?s)<[^>]+>", " ",
+                    r"(?s)<[^>]+>",
+                    " ",
                     entry.findtext("description") or "",
                 )
-                description = re.sub(r"\s+", " ", description).strip()
+                description = re.sub(r"\\s+", " ", description).strip()
                 combined = f"{title} {description}"
                 link = (entry.findtext("link") or "").strip()
                 if not link:
                     continue
 
-                # Feed query includes Bengaluru/Bangalore. Do not require the
-                # publisher to repeat the city in the title or short snippet.
-                # Require an actual walk-in/recruitment phrase in the item.
-                # Google News also returns unrelated stories for broad queries.
                 is_walkin = bool(re.search(
-                    r"\bwalk[ -]?in\b|\bwalkin\b",
+                    r"\\bwalk[ -]?in\\b|\\bwalkin\\b",
                     combined,
                     re.I,
                 ))
                 is_internship = bool(re.search(
-                    r"\b(internship|intern|trainee)\b",
+                    r"\\b(internship|intern|trainee)\\b",
                     combined,
                     re.I,
                 ))
+
                 if feed_type == "walk-in" and not is_walkin:
                     continue
                 if feed_type == "internship" and not is_internship:
                     continue
-                if feed_type == "job" and not re.search(
-                    r"\b(job|jobs|hiring|vacanc(?:y|ies)|recruitment|opening|career)\b",
+                if feed_type == "job" and not is_targeted and not re.search(
+                    r"\\b(job|jobs|hiring|vacanc(?:y|ies)|recruitment|opening|career)\\b",
                     combined,
                     re.I,
                 ):
@@ -526,7 +591,7 @@ async def collect_google_news_rss() -> list[dict[str, Any]]:
 
                 local_text = combined.lower()
                 has_bengaluru_location = bool(re.search(
-                    r"\b(bengaluru|bangalore)\b|\b560\d{3}\b|"
+                    r"\\b(bengaluru|bangalore)\\b|\\b560\\d{3}\\b|"
                     r"koramangala|dooravaninagar|electronic city|"
                     r"malleswaram|hebbal|kengeri|sarjapur",
                     local_text,
@@ -534,11 +599,27 @@ async def collect_google_news_rss() -> list[dict[str, Any]]:
                 ))
                 known_bengaluru_employer = bool(re.search(
                     r"indian institute of astrophysics|iia design and analysis engineer|"
-                    r"\biti limited\b.*\b(apprentice|walk)",
+                    r"\\biti limited\\b.*\\b(apprentice|walk)",
                     combined,
                     re.I,
                 ))
-                if not (has_bengaluru_location or known_bengaluru_employer):
+                competing_city = bool(re.search(
+                    r"\\b(hyderabad|chennai|pune|mumbai|delhi|noida|"
+                    r"gurugram|gurgaon|kolkata|jaipur|ahmedabad)\\b",
+                    local_text,
+                    re.I,
+                ))
+                explicit_bengaluru_query = bool(re.search(
+                    r"\\b(bengaluru|bangalore)\\b",
+                    query,
+                    re.I,
+                ))
+
+                if not (
+                    has_bengaluru_location
+                    or known_bengaluru_employer
+                    or (is_targeted and explicit_bengaluru_query and not competing_city)
+                ):
                     continue
 
                 raw = {
@@ -573,23 +654,37 @@ async def collect_google_news_rss() -> list[dict[str, Any]]:
                     )
                     item["availability_status"] = "unverified"
                     feed_jobs[item["id"]] = item
+
             return list(feed_jobs.values())
-        except Exception:
+        except Exception as exc:
+            print(f"CareerAI RSS query failed ({query}): {str(exc)[:180]}")
             return []
 
     batches = await asyncio.gather(*(
         read_feed(feed_type, query)
-        for feed_type, query in GOOGLE_NEWS_RSS_QUERIES
+        for query, feed_type in unique_queries.items()
     ))
+
     merged: dict[str, dict[str, Any]] = {}
     for batch in batches:
         for item in batch:
             merged[item["id"]] = item
 
     jobs = list(merged.values())
-    _rss_cache.update({"created": now, "jobs": jobs})
-    return jobs
 
+    if jobs:
+        cache_entries[cache_key] = {
+            "created": now,
+            "jobs": jobs,
+        }
+        return jobs
+
+    # Reuse only a previous successful result for this exact query/category,
+    # and only for one day. Do not store a transient empty Google response.
+    if cached_jobs and cache_age < 86400:
+        return cached_jobs
+
+    return []
 
 async def get_all_listings(
     force_refresh: bool = False,
@@ -742,11 +837,17 @@ def job_search_variants(keyword: str) -> list[str]:
 
 
 def job_matches_search(job: dict[str, Any], variants: list[str]) -> bool:
-    # Youth4work has already matched the query against the full posting
-    # description, title and skills. Its public results omit that full text,
-    # so filtering these results again would discard valid matches.
-    if str(job.get("source", "")).lower() == "youth4work":
-        return True
+    # Trust a Youth4work result only when it came from a targeted query in the
+    # current search. Broad cached listings are checked against visible fields.
+    matched_query = str(job.get("matched_query", "") or "").strip().lower()
+    if str(job.get("source", "")).lower() == "youth4work" and matched_query:
+        normalized_query = re.sub(r"[^a-z0-9]+", " ", matched_query).strip()
+        normalized_variants = {
+            re.sub(r"[^a-z0-9]+", " ", item.lower()).strip()
+            for item in variants
+        }
+        if normalized_query in normalized_variants:
+            return True
 
     fields = (
         "title",
@@ -828,6 +929,14 @@ async def get_jobs(
         ]
         listings = normalize_jobs(raw_matches)
 
+        if category == "job" and not listings:
+            broad_listings = await get_all_listings()
+            variants = job_search_variants(keyword)
+            listings.extend(
+                item for item in broad_listings
+                if job_matches_search(item, variants)
+            )
+
     elif category == "walk-in":
         searches = [
             (job_type, term)
@@ -854,7 +963,10 @@ async def get_jobs(
         listings = await get_all_listings()
 
     if category == "walk-in" or keyword:
-        listings.extend(await collect_google_news_rss())
+        listings.extend(await collect_google_news_rss(
+            search=keyword,
+            category=category,
+        ))
 
     if keyword:
         variants = job_search_variants(keyword)

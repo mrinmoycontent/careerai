@@ -7,11 +7,6 @@
     "python_workers"
   ],
   "keep_vars": true,
-  "secrets": {
-    "required": [
-      "OPENROUTER_API_KEY"
-    ]
-  },
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",

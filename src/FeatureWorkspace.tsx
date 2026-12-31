@@ -1,6 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
 import {
+  ArrowLeft,
   BriefcaseBusiness,
+  ChevronLeft,
+  ChevronRight,
   ExternalLink,
   FileSearch,
   FileText,
@@ -10,9 +13,12 @@ import {
   Search,
   Sparkles,
   Target,
+  Trash2,
   Upload,
   Users,
+  X,
 } from "lucide-react";
+
 import {
   analyzeResume,
   chatWithCareerAI,
@@ -34,14 +40,21 @@ type WorkspaceSection =
 type Props = {
   section: WorkspaceSection;
   initialSearch?: string;
+  onHome: () => void;
 };
 
 type ResumeAnalysis = Record<string, unknown> & {
+  filename?: string;
+  characters_extracted?: number;
+  total_skills?: number;
   skills_detected?: Record<string, string[]>;
   skills?: string[];
   matches?: Array<Record<string, unknown>>;
   total_matches?: number;
+  matching_error?: string;
 };
+
+const PAGE_SIZE = 20;
 
 const panelClass =
   "rounded-2xl border border-slate-200 bg-white p-5 shadow-sm";
@@ -52,10 +65,77 @@ const inputClass =
 const buttonClass =
   "inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-5 py-3 text-sm font-semibold text-white hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50";
 
+const secondaryButtonClass =
+  "inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50";
+
+const JOB_SHORTCUTS = [
+  "Non voice",
+  "Chat support",
+  "Email support",
+  "KYC",
+  "Customer support",
+  "Back office",
+  "Process associate",
+  "Data entry",
+  "BPO",
+  "Data analyst",
+  "Software developer",
+  "Operations",
+  "Finance",
+  "Sales",
+  "HR",
+];
+
+const INTERNSHIP_SHORTCUTS = [
+  "Software intern",
+  "Data analyst intern",
+  "Python intern",
+  "Marketing intern",
+  "HR intern",
+  "Finance intern",
+];
+
 function getCategory(section: WorkspaceSection): JobCategory {
   if (section === "Internships") return "internship";
   if (section === "Walk-in Interviews") return "walk-in";
   return "job";
+}
+
+function Skills({
+  value,
+}: {
+  value?: Record<string, string[]>;
+}) {
+  if (!value || Object.keys(value).length === 0) {
+    return (
+      <p className="mt-3 text-sm text-slate-500">
+        No skills from CareerAI's current skill library were detected in
+        the readable resume text.
+      </p>
+    );
+  }
+
+  return (
+    <div className="mt-4 space-y-3">
+      {Object.entries(value).map(([category, skills]) => (
+        <div key={category}>
+          <h4 className="text-sm font-semibold text-slate-800">
+            {category}
+          </h4>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {skills.map((skill) => (
+              <span
+                key={skill}
+                className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-900"
+              >
+                {skill}
+              </span>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 function JobCard({ job }: { job: CareerJob }) {
@@ -63,14 +143,16 @@ function JobCard({ job }: { job: CareerJob }) {
     <article className="rounded-xl border border-slate-200 bg-white p-4 transition hover:border-slate-300 hover:shadow-sm">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="font-semibold text-slate-900">{job.title}</h3>
+          <h3 className="font-semibold text-slate-900">
+            {job.title}
+          </h3>
           <p className="mt-1 text-sm text-slate-600">
             {job.company} · {job.location}
           </p>
         </div>
 
         <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-medium text-amber-800">
-          Availability not verified
+          Availability not independently verified
         </span>
       </div>
 
@@ -80,14 +162,20 @@ function JobCard({ job }: { job: CareerJob }) {
         </p>
       )}
 
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
-        <span>
-          {job.employment_type ||
-            (job.category === "internship" ? "Internship" : "Full-time")}
-          {job.posted_date ? ` · ${job.posted_date}` : ""}
-          {" · Source: "}
-          {job.source || "Youth4work"}
-        </span>
+      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
+        {job.employment_type && <span>{job.employment_type}</span>}
+        {job.experience_years != null && (
+          <span>{job.experience_years} years experience</span>
+        )}
+        {job.salary_lakhs_per_year != null && (
+          <span>₹{job.salary_lakhs_per_year} LPA</span>
+        )}
+        {job.posted_date && <span>Posted {job.posted_date}</span>}
+        {job.government && <span>Government listing</span>}
+      </div>
+
+      <div className="mt-4 flex items-center justify-between gap-3 border-t border-slate-100 pt-3 text-xs text-slate-500">
+        <span>Source: {job.source || "Youth4work"}</span>
 
         {job.application_url ? (
           <a
@@ -106,47 +194,10 @@ function JobCard({ job }: { job: CareerJob }) {
   );
 }
 
-function Skills({
-  value,
-}: {
-  value?: Record<string, string[]>;
-}) {
-  if (!value || Object.keys(value).length === 0) {
-    return (
-      <p className="mt-3 text-sm text-slate-500">
-        No skills from CareerAI's current skill library were detected in the
-        readable resume text.
-      </p>
-    );
-  }
-
-  return (
-    <div className="mt-4 space-y-3">
-      {Object.entries(value).map(([category, skills]) => (
-        <div key={category}>
-          <h4 className="text-sm font-semibold text-slate-800">
-            {category}
-          </h4>
-
-          <div className="mt-2 flex flex-wrap gap-2">
-            {skills.map((skill) => (
-              <span
-                key={skill}
-                className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-900"
-              >
-                {skill}
-              </span>
-            ))}
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 export default function FeatureWorkspace({
   section,
   initialSearch = "",
+  onHome,
 }: Props) {
   const [query, setQuery] = useState(initialSearch);
   const [jobs, setJobs] = useState<CareerJob[]>([]);
@@ -154,8 +205,10 @@ export default function FeatureWorkspace({
   const [jobMessage, setJobMessage] = useState("");
   const [jobError, setJobError] = useState("");
   const [jobsLoading, setJobsLoading] = useState(false);
+  const [page, setPage] = useState(1);
 
   const [resume, setResume] = useState<ResumeAnalysis | null>(null);
+  const [resumeName, setResumeName] = useState("");
   const [resumeError, setResumeError] = useState("");
   const [resumeLoading, setResumeLoading] = useState(false);
 
@@ -164,16 +217,31 @@ export default function FeatureWorkspace({
   const [chatLoading, setChatLoading] = useState(false);
   const [chatError, setChatError] = useState("");
 
-  const loadJobs = async (term = query) => {
+  const isOpportunityPage =
+    section === "Find Jobs" ||
+    section === "Internships" ||
+    section === "Walk-in Interviews";
+
+  const totalPages = Math.max(
+    1,
+    Math.ceil(jobTotal / PAGE_SIZE),
+  );
+
+  const loadJobs = async (
+    term = query,
+    targetPage = 1,
+  ) => {
     setJobsLoading(true);
     setJobError("");
     setJobMessage("");
+    setPage(targetPage);
 
     try {
       const response = await getJobs(
         getCategory(section),
         term,
-        1,
+        targetPage,
+        PAGE_SIZE,
       );
 
       setJobs(response.results || []);
@@ -194,27 +262,45 @@ export default function FeatureWorkspace({
 
   useEffect(() => {
     setQuery(initialSearch);
-  }, [initialSearch]);
+    setPage(1);
 
-  useEffect(() => {
     if (
       section === "Find Jobs" ||
       section === "Internships" ||
       section === "Walk-in Interviews"
     ) {
-      void loadJobs(initialSearch);
+      void loadJobs(initialSearch, 1);
     }
+
+    // Load when section or incoming overview search changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [section]);
+  }, [section, initialSearch]);
 
   const submitSearch = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    void loadJobs(query);
+    void loadJobs(query, 1);
+  };
+
+  const clearSearch = () => {
+    setQuery("");
+    void loadJobs("", 1);
+  };
+
+  const runShortcut = (term: string) => {
+    setQuery(term);
+    void loadJobs(term, 1);
+  };
+
+  const clearResume = () => {
+    setResume(null);
+    setResumeName("");
+    setResumeError("");
   };
 
   const handleResume = async (file?: File) => {
     if (!file) return;
 
+    setResumeName(file.name);
     setResumeLoading(true);
     setResumeError("");
     setResume(null);
@@ -241,7 +327,6 @@ export default function FeatureWorkspace({
     event.preventDefault();
 
     const text = chatInput.trim();
-
     if (!text || chatLoading) return;
 
     const nextMessages: ChatMessage[] = [
@@ -256,14 +341,16 @@ export default function FeatureWorkspace({
 
     try {
       const result = await chatWithCareerAI(nextMessages);
-      const reply =
-        typeof result.reply === "string"
-          ? result.reply
-          : "CareerAI did not return a reply.";
 
       setMessages([
         ...nextMessages,
-        { role: "assistant", content: reply },
+        {
+          role: "assistant",
+          content:
+            typeof result.reply === "string"
+              ? result.reply
+              : "CareerAI did not return a reply.",
+        },
       ]);
     } catch (error) {
       setChatError(
@@ -275,11 +362,6 @@ export default function FeatureWorkspace({
       setChatLoading(false);
     }
   };
-
-  const isOpportunityPage =
-    section === "Find Jobs" ||
-    section === "Internships" ||
-    section === "Walk-in Interviews";
 
   const headingIcon =
     section === "Find Jobs"
@@ -296,13 +378,28 @@ export default function FeatureWorkspace({
 
   const HeadingIcon = headingIcon;
 
+  const shortcuts =
+    section === "Internships"
+      ? INTERNSHIP_SHORTCUTS
+      : JOB_SHORTCUTS;
+
   return (
     <section className="feature-page">
-      <div className="eyebrow">
-        <span className="eyebrow-line" /> CAREERAI WORKSPACE
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="eyebrow">
+          <span className="eyebrow-line" /> CAREERAI WORKSPACE
+        </div>
+
+        <button
+          type="button"
+          className={secondaryButtonClass}
+          onClick={onHome}
+        >
+          <ArrowLeft size={16} /> Home
+        </button>
       </div>
 
-      <div className="mt-2 flex items-center gap-3">
+      <div className="mt-3 flex items-center gap-3">
         <div className="rounded-xl bg-emerald-50 p-3 text-emerald-900">
           <HeadingIcon size={23} />
         </div>
@@ -311,11 +408,11 @@ export default function FeatureWorkspace({
 
       <p className="feature-intro">
         {section === "Find Jobs"
-          ? "Search current Bengaluru full-time opportunities."
+          ? "Search Bengaluru jobs across full-time, part-time and work-from-home categories."
           : section === "Internships"
             ? "Search Bengaluru internships and early-career roles."
             : section === "Walk-in Interviews"
-              ? "Only verified walk-in announcements will be shown."
+              ? "Search for walk-in interview announcements. Only source-listed opportunities are shown."
               : section === "Resume Intelligence"
                 ? "Extract readable resume text and identify skills from your resume."
                 : section === "Job Matching"
@@ -334,30 +431,67 @@ export default function FeatureWorkspace({
                 size={18}
                 className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
               />
-
               <input
                 className={`${inputClass} pl-10`}
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search job title, company or skill (e.g. Data Analyst, Python)"
+                placeholder="Search job title, company or skill"
               />
             </div>
 
             <button className={buttonClass} disabled={jobsLoading}>
               <Search size={16} /> Search
             </button>
+
+            <button
+              type="button"
+              className={secondaryButtonClass}
+              onClick={clearSearch}
+              disabled={jobsLoading}
+            >
+              <X size={16} /> Clear
+            </button>
           </form>
 
-          <div className="flex items-center justify-between text-sm text-slate-600">
+          {section !== "Walk-in Interviews" && (
+            <div className="rounded-2xl border border-slate-200 bg-white p-4">
+              <p className="mb-3 text-sm font-semibold text-slate-800">
+                {section === "Internships"
+                  ? "Popular internship searches"
+                  : "Search job categories"}
+              </p>
+
+              <div className="flex flex-wrap gap-2">
+                {shortcuts.map((term) => (
+                  <button
+                    key={term}
+                    type="button"
+                    onClick={() => runShortcut(term)}
+                    disabled={jobsLoading}
+                    className={`rounded-full border px-3 py-2 text-xs font-medium transition ${
+                      query.toLowerCase() === term.toLowerCase()
+                        ? "border-emerald-800 bg-emerald-50 text-emerald-900"
+                        : "border-slate-200 bg-white text-slate-700 hover:border-emerald-700"
+                    }`}
+                  >
+                    {term}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-slate-600">
             <span>
               {jobsLoading
-                ? "Searching listings…"
-                : `${jobTotal} matching opportunities`}
+                ? "Searching live listings…"
+                : `${jobTotal} matching opportunities · Page ${page} of ${totalPages}`}
             </span>
 
             <button
+              type="button"
               className="font-semibold text-emerald-800 hover:underline"
-              onClick={() => void loadJobs(query)}
+              onClick={() => void loadJobs(query, page)}
               disabled={jobsLoading}
             >
               Refresh
@@ -365,7 +499,10 @@ export default function FeatureWorkspace({
           </div>
 
           {jobError && (
-            <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+            <div
+              className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800"
+              role="alert"
+            >
               {jobError}
             </div>
           )}
@@ -379,7 +516,7 @@ export default function FeatureWorkspace({
           {jobsLoading && (
             <div className="flex items-center gap-2 py-8 text-sm text-slate-500">
               <LoaderCircle className="animate-spin" size={18} />
-              Loading from Youth4work…
+              Loading live Bengaluru listings…
             </div>
           )}
 
@@ -397,18 +534,45 @@ export default function FeatureWorkspace({
             !jobMessage && (
               <div className={panelClass}>
                 <p className="font-semibold text-slate-800">
-                  No matching listings found.
+                  No matching listings were returned by the connected source.
                 </p>
                 <p className="mt-1 text-sm text-slate-500">
-                  Try a broader job title or skill. Listings are filtered to
-                  Bengaluru.
+                  Try another search phrase. CareerAI only displays actual
+                  source results, not made-up vacancies.
                 </p>
               </div>
             )}
 
+          {!jobsLoading && totalPages > 1 && (
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3">
+              <button
+                type="button"
+                className={secondaryButtonClass}
+                onClick={() => void loadJobs(query, page - 1)}
+                disabled={page <= 1 || jobsLoading}
+              >
+                <ChevronLeft size={16} /> Previous
+              </button>
+
+              <span className="text-sm text-slate-600">
+                {page} / {totalPages}
+              </span>
+
+              <button
+                type="button"
+                className={secondaryButtonClass}
+                onClick={() => void loadJobs(query, page + 1)}
+                disabled={page >= totalPages || jobsLoading}
+              >
+                Next <ChevronRight size={16} />
+              </button>
+            </div>
+          )}
+
           <p className="text-xs text-slate-500">
-            Listings are retrieved from Youth4work. Availability and
-            application links are not independently verified by CareerAI.
+            Listings are retrieved from Youth4work and filtered to Bengaluru.
+            CareerAI does not independently verify job availability or hiring
+            status.
           </p>
         </div>
       )}
@@ -429,11 +593,28 @@ export default function FeatureWorkspace({
               accept=".pdf,.docx"
               disabled={resumeLoading}
               onChange={(event) => {
-                void handleResume(event.currentTarget.files?.[0]);
+                const file = event.currentTarget.files?.[0];
+                if (file) void handleResume(file);
                 event.currentTarget.value = "";
               }}
             />
           </label>
+
+          {resumeName && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 text-sm">
+              <span className="flex items-center gap-2 text-slate-700">
+                <FileText size={17} /> {resumeName}
+              </span>
+              <button
+                type="button"
+                className="text-sm font-semibold text-red-700 hover:underline"
+                onClick={clearResume}
+                disabled={resumeLoading}
+              >
+                Remove
+              </button>
+            </div>
+          )}
 
           {resumeLoading && (
             <p className="flex items-center gap-2 text-sm text-slate-600">
@@ -450,9 +631,18 @@ export default function FeatureWorkspace({
 
           {resume && (
             <div className={panelClass}>
-              <div className="flex items-center gap-2">
-                <FileText size={19} />
-                <h2 className="font-semibold">Resume analysis</h2>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="flex items-center gap-2 font-semibold">
+                  <FileText size={19} /> Resume analysis
+                </h2>
+                <button
+                  type="button"
+                  className="text-sm font-semibold text-red-700 hover:underline"
+                  onClick={clearResume}
+                >
+                  <Trash2 size={15} className="mr-1 inline" />
+                  Clear result
+                </button>
               </div>
 
               <p className="mt-2 text-sm text-slate-600">
@@ -494,11 +684,26 @@ export default function FeatureWorkspace({
               accept=".pdf,.docx"
               disabled={resumeLoading}
               onChange={(event) => {
-                void handleResume(event.currentTarget.files?.[0]);
+                const file = event.currentTarget.files?.[0];
+                if (file) void handleResume(file);
                 event.currentTarget.value = "";
               }}
             />
           </label>
+
+          {resumeName && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 text-sm">
+              <span>{resumeName}</span>
+              <button
+                type="button"
+                className="text-sm font-semibold text-red-700 hover:underline"
+                onClick={clearResume}
+                disabled={resumeLoading}
+              >
+                Remove
+              </button>
+            </div>
+          )}
 
           {resumeLoading && (
             <p className="flex items-center gap-2 text-sm text-slate-600">
@@ -515,8 +720,25 @@ export default function FeatureWorkspace({
 
           {resume && (
             <div className={panelClass}>
-              <h2 className="font-semibold">Your detected skills</h2>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="font-semibold">Your detected skills</h2>
+                <button
+                  type="button"
+                  className="text-sm font-semibold text-red-700 hover:underline"
+                  onClick={clearResume}
+                >
+                  Clear results
+                </button>
+              </div>
+
               <Skills value={resume.skills_detected} />
+
+              {typeof resume.matching_error === "string" &&
+                resume.matching_error && (
+                  <p className="mt-3 text-sm text-amber-800">
+                    {resume.matching_error}
+                  </p>
+                )}
 
               <div className="mt-6 flex items-center justify-between gap-3">
                 <h2 className="font-semibold">Matching opportunities</h2>
@@ -541,7 +763,6 @@ export default function FeatureWorkspace({
                             {String(match.company || "")}
                           </p>
                         </div>
-
                         <span className="rounded-full bg-emerald-50 px-3 py-1 text-sm font-bold text-emerald-900">
                           {String(match.match_percentage || 0)}%
                         </span>
@@ -579,7 +800,7 @@ export default function FeatureWorkspace({
                   resume.matches.length === 0 && (
                     <p className="text-sm text-slate-500">
                       No listings with comparable skill requirements were
-                      found. Try again after refreshing job listings.
+                      found.
                     </p>
                   )}
               </div>
@@ -588,15 +809,87 @@ export default function FeatureWorkspace({
         </div>
       )}
 
+      {section === "Walk-in Interviews" && (
+        <div className="mt-7 space-y-4">
+          <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5">
+            <h2 className="font-semibold text-amber-950">
+              Walk-in source status
+            </h2>
+            <p className="mt-2 text-sm text-amber-900">
+              CareerAI searches Youth4work for walk-in announcements. It
+              will show results only when the source actually lists them.
+              It does not create or guess interview dates.
+            </p>
+            <button
+              type="button"
+              className={`${buttonClass} mt-4`}
+              onClick={() => void loadJobs("walk-in", 1)}
+              disabled={jobsLoading}
+            >
+              Search walk-ins
+            </button>
+          </div>
+
+          {jobsLoading && (
+            <p className="flex items-center gap-2 text-sm text-slate-600">
+              <LoaderCircle className="animate-spin" size={17} />
+              Checking the source…
+            </p>
+          )}
+
+          {jobError && (
+            <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+              {jobError}
+            </div>
+          )}
+
+          {jobMessage && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+              {jobMessage}
+            </div>
+          )}
+
+          {!jobsLoading && jobs.map((job) => (
+            <JobCard key={job.id} job={job} />
+          ))}
+
+          {!jobsLoading && jobs.length === 0 && !jobError && !jobMessage && (
+            <p className={panelClass}>
+              No walk-in listings were returned by the connected source.
+            </p>
+          )}
+        </div>
+      )}
+
       {section === "AI Assistant" && (
         <div className="mt-7 space-y-4">
           <div className={`${panelClass} min-h-72 space-y-4`}>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-sm font-semibold text-slate-800">
+                <Sparkles size={19} className="text-emerald-800" />
+                CareerAI assistant
+              </div>
+              <button
+                type="button"
+                className="text-sm font-semibold text-red-700 hover:underline"
+                onClick={() => {
+                  setMessages([]);
+                  setChatError("");
+                  setChatInput("");
+                }}
+                disabled={chatLoading}
+              >
+                <Trash2 size={15} className="mr-1 inline" />
+                Clear chat
+              </button>
+            </div>
+
             {messages.length === 0 && (
               <div className="flex gap-3 text-slate-600">
                 <Sparkles size={20} className="mt-1 text-emerald-800" />
                 <p className="text-sm">
-                  Ask about Bengaluru career opportunities, resume
-                  improvements, interview preparation or learning roadmaps.
+                  Ask about Bengaluru jobs, non-voice support roles, KYC,
+                  resumes, interviews, skills or career planning.
                 </p>
               </div>
             )}
@@ -625,7 +918,9 @@ export default function FeatureWorkspace({
             )}
 
             {chatError && (
-              <p className="text-sm text-red-700">{chatError}</p>
+              <p className="text-sm text-red-700" role="alert">
+                {chatError}
+              </p>
             )}
           </div>
 
@@ -645,7 +940,8 @@ export default function FeatureWorkspace({
               className={buttonClass}
               disabled={chatLoading || !chatInput.trim()}
             >
-              <MessageSquareText size={16} /> Send
+              <MessageSquareText size={16} />
+              Send
             </button>
           </form>
         </div>

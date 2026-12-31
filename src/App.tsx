@@ -2,7 +2,6 @@ import { useState } from "react";
 import { analyzeResume, checkBackend } from "./lib/api";
 import FeatureWorkspace from "./FeatureWorkspace";
 import {
-  ArrowDownRight,
   ArrowRight,
   BriefcaseBusiness,
   ChartNoAxesCombined,

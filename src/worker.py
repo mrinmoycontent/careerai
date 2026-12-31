@@ -207,58 +207,76 @@ def normalize_jobs(
     seen: set[str] = set()
 
     for job in raw_jobs:
-        city = str(
-            job.get("city", "") or ""
-        ).strip().lower()
-
-        if city not in {"bangalore", "bengaluru"}:
+        city_value = job.get("city") or job.get("location") or job.get("jobLocation") or ""
+        if isinstance(city_value, list):
+            city_value = " ".join(str(part) for part in city_value)
+        city_text = str(city_value).strip().lower()
+        is_bengaluru = bool(re.search(
+            r"\b(bangalore|bengaluru)\b|\b560\d{3}\b|"
+            r"koramangala|dooravaninagar|electronic city|hebbal|sarjapur",
+            city_text,
+            re.I,
+        ))
+        is_remote = bool(re.search(
+            r"\b(remote|work from home|work-from-home|wfh)\b",
+            city_text,
+            re.I,
+        ))
+        if not (is_bengaluru or is_remote):
             continue
 
-        job_id = str(
-            job.get("id", "") or ""
-        ).strip()
-
+        job_id = str(job.get("id", "") or job.get("jobId", "") or "").strip()
         if not job_id or job_id in seen:
             continue
-
         seen.add(job_id)
 
-        raw_skills = job.get("skills") or ""
-
+        raw_skills = job.get("skills") or job.get("requiredSkills") or ""
         if isinstance(raw_skills, list):
-            raw_skills = ", ".join(
-                str(skill) for skill in raw_skills
-            )
+            raw_skills = ", ".join(str(skill) for skill in raw_skills)
+
+        raw_description = (
+            job.get("summary")
+            or job.get("description")
+            or job.get("jobDescription")
+            or job.get("details")
+            or ""
+        )
+        if isinstance(raw_description, list):
+            raw_description = " ".join(str(part) for part in raw_description)
+        description = re.sub(r"(?s)<[^>]+>", " ", str(raw_description))
+        description = re.sub(r"\s+", " ", description).strip()[:3500]
+
+        title = str(job.get("title") or job.get("jobTitle") or "Untitled opportunity").strip()
+        company = str(job.get("company") or job.get("companyName") or "Company not listed").strip()
+        location = "Remote (India)" if is_remote and not is_bengaluru else "Bengaluru"
 
         normalized.append({
             "id": job_id,
-            "title": (
-                job.get("title")
-                or "Untitled opportunity"
-            ),
-            "company": (
-                job.get("company")
-                or "Company not listed"
-            ),
-            "location": "Bengaluru",
-            "category": classify_job(job),
-            "employment_type": job.get("type") or "",
+            "title": title,
+            "company": company,
+            "location": location,
+            "category": classify_job({
+                **job,
+                "title": title,
+                "summary": description,
+                "description": description,
+            }),
+            "employment_type": job.get("type") or job.get("employmentType") or "",
             "skills": str(raw_skills),
+            "description": description,
             "posted_date": (
                 job.get("posted")
                 or job.get("postedDate")
+                or job.get("datePosted")
             ),
-            "experience_years": job.get(
-                "experienceYears"
+            "experience_years": job.get("experienceYears") or job.get("experience"),
+            "salary_lakhs_per_year": (
+                job.get("salaryLakhsPerYear")
+                or job.get("salary_lpa")
             ),
-            "salary_lakhs_per_year": job.get(
-                "salaryLakhsPerYear"
-            ),
-            "government": bool(
-                job.get("government", False)
-            ),
+            "government": bool(job.get("government", False)),
             "application_url": clean_job_url(
-                job.get("url")
+                job.get("url") or job.get("applicationUrl") or job.get("applyUrl")
             ),
             "source": "Youth4work",
             "availability_status": "unverified",
@@ -644,6 +662,97 @@ async def get_all_listings(
 # JOB SEARCH
 # ---------------------------------------------------------
 
+def job_search_variants(keyword: str) -> list[str]:
+    normalized = re.sub(r"[^a-z0-9]+", " ", keyword.lower()).strip()
+    compact = normalized.replace(" ", "")
+    variants = [keyword.strip()]
+
+    if "nonvoice" in compact:
+        variants.extend([
+            "non voice",
+            "non-voice",
+            "nonvoice",
+            "chat support",
+            "email support",
+            "back office",
+        ])
+    elif "chat" in compact:
+        variants.extend([
+            "chat support",
+            "chat process",
+            "live chat",
+            "customer chat",
+        ])
+    elif "kyc" in compact or "know your customer" in normalized:
+        variants.extend([
+            "KYC",
+            "know your customer",
+            "customer verification",
+        ])
+    elif (
+        "wfh" in compact
+        or "remote" in compact
+        or "workfromhome" in compact
+        or normalized in {"working job", "work job", "work from home"}
+    ):
+        variants.extend([
+            "work from home",
+            "work-from-home",
+            "remote",
+            "WFH",
+        ])
+    elif "email" in compact and "support" in compact:
+        variants.extend([
+            "email support",
+            "non voice",
+            "non-voice",
+        ])
+    elif "backoffice" in compact:
+        variants.extend([
+            "back office",
+            "non voice",
+            "non-voice",
+        ])
+
+    output = []
+    seen = set()
+    for item in variants:
+        value = item.strip()
+        key = re.sub(r"[^a-z0-9]+", " ", value.lower()).strip()
+        if key and key not in seen:
+            seen.add(key)
+            output.append(value)
+    return output
+
+
+def job_matches_search(job: dict[str, Any], variants: list[str]) -> bool:
+    fields = (
+        "title",
+        "company",
+        "location",
+        "skills",
+        "description",
+        "source",
+        "employment_type",
+    )
+    text = " ".join(str(job.get(field, "") or "") for field in fields).lower()
+    normalized_text = re.sub(r"[^a-z0-9]+", " ", text)
+    padded_text = f" {normalized_text} "
+
+    for variant in variants:
+        normalized_variant = re.sub(
+            r"[^a-z0-9]+", " ", variant.lower()
+        ).strip()
+        if not normalized_variant:
+            continue
+        if f" {normalized_variant} " in padded_text:
+            return True
+        words = normalized_variant.split()
+        if words and all(word in padded_text.split() for word in words):
+            return True
+    return False
+
+
 @app.get("/api/jobs")
 async def get_jobs(
     category: str = Query(
@@ -663,41 +772,48 @@ async def get_jobs(
     if keyword:
         if category == "internship":
             source_types = ["internship"]
-
         elif category == "job":
             source_types = [
                 "full-time",
                 "part-time",
                 "work-from-home",
             ]
-
         elif category == "walk-in":
             source_types = [
                 "full-time",
                 "part-time",
                 "work-from-home",
             ]
-
         else:
             source_types = list(JOB_TYPES)
 
-        raw_matches: list[dict[str, Any]] = []
+        variants = job_search_variants(keyword)
+        searches = [
+            (job_type, term)
+            for job_type in source_types
+            for term in variants
+        ]
+        batches = await asyncio.gather(*(
+            collect_jobs(job_type, max_pages=1, query=term)
+            for job_type, term in searches
+        ), return_exceptions=True)
 
-        for job_type in source_types:
-            raw_matches.extend(
-                await collect_jobs(
-                    job_type,
-                    max_pages=2,
-                    query=keyword,
-                )
-            )
-
+        raw_matches = [
+            item
+            for batch in batches
+            if isinstance(batch, list)
+            for item in batch
+        ]
         listings = normalize_jobs(raw_matches)
 
     elif category == "walk-in":
         searches = [
             (job_type, term)
-            for job_type in ("full-time", "part-time", "work-from-home")
+            for job_type in (
+                "full-time",
+                "part-time",
+                "work-from-home",
+            )
             for term in ("walk-in", "walk in", "walkin")
         ]
         batches = await asyncio.gather(*(
@@ -719,12 +835,10 @@ async def get_jobs(
         listings.extend(await collect_google_news_rss())
 
     if keyword:
-        keyword_lower = keyword.lower()
+        variants = job_search_variants(keyword)
         listings = [
             item for item in listings
-            if keyword_lower in " ".join(str(item.get(key, "")) for key in (
-                "title", "company", "location", "skills", "source"
-            )).lower()
+            if job_matches_search(item, variants)
         ]
 
     if category == "job":
@@ -732,13 +846,11 @@ async def get_jobs(
             item for item in listings
             if item["category"] == "job"
         ]
-
     elif category == "internship":
         listings = [
             item for item in listings
             if item["category"] == "internship"
         ]
-
     elif category == "walk-in":
         listings = [
             item for item in listings
@@ -746,32 +858,24 @@ async def get_jobs(
         ]
 
     unique: dict[str, dict[str, Any]] = {}
-
     for item in listings:
         unique[item["id"]] = item
-
     listings = list(unique.values())
 
     total = len(listings)
     start = (page - 1) * page_size
-
-    results = listings[
-        start:start + page_size
-    ]
+    results = listings[start:start + page_size]
 
     message = ""
-
     if category == "walk-in" and total == 0:
         message = (
-            "No Bengaluru walk-in announcements were "
-            "returned by the connected source. "
-            "No unverified interviews have been added."
+            "No Bengaluru walk-in announcements were returned by "
+            "Youth4work or Google News RSS in the current search window."
         )
-
     elif keyword and total == 0:
         message = (
-            f"No Bengaluru listings matched '{keyword}'. "
-            "Try a shorter or different search phrase."
+            f"No Bengaluru listings matched '{keyword}' in the connected sources. "
+            "Try Non-voice, Chat support, KYC, or Work from home."
         )
 
     return {

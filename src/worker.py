@@ -672,122 +672,180 @@ class MatchRequest(BaseModel):
     limit: int = Field(default=10, ge=1, le=50)
 
 
-@app.post("/api/jobs/match")
-async def jobs_match(payload: MatchRequest):
-    listings = await get_all_listings()
+@app.post("/api/chat")
+async def careerai_chat(payload: dict):
+    api_key = get_openrouter_key()
 
-    results = match_resume_to_jobs(
-        payload.skills,
-        listings,
-        payload.limit,
-    )
-
-    return {
-        "location": "Bengaluru",
-        "total_matches": len(results),
-        "results": results,
-    }
-
-
-# ---------------------------------------------------------
-# RESUME TEXT EXTRACTION
-# ---------------------------------------------------------
-
-def extract_docx_text(content: bytes) -> str:
-    with zipfile.ZipFile(
-        BytesIO(content)
-    ) as archive:
-        xml_data = archive.read(
-            "word/document.xml"
+    if not api_key:
+        raise HTTPException(
+            status_code=503,
+            detail="OPENROUTER_API_KEY is not configured.",
         )
 
-    root = ET.fromstring(xml_data)
+    messages = payload.get("messages")
 
-    ns = {
-        "w": (
-            "http://schemas.openxmlformats.org/"
-            "wordprocessingml/2006/main"
-        )
-    }
+    if (
+        not messages
+        and isinstance(payload.get("message"), str)
+    ):
+        messages = [
+            {
+                "role": "user",
+                "content": payload["message"],
+            }
+        ]
 
-    paragraphs = []
-
-    for paragraph in root.findall(".//w:p", ns):
-        paragraph_text = "".join(
-            node.text or ""
-            for node in paragraph.findall(
-                ".//w:t",
-                ns,
-            )
-        )
-
-        if paragraph_text.strip():
-            paragraphs.append(paragraph_text)
-
-    return "\n".join(paragraphs)
-
-
-def extract_resume_text(
-    filename: str,
-    content: bytes,
-) -> str:
-    lower = filename.lower()
-
-    if lower.endswith(".pdf"):
-        reader = PdfReader(BytesIO(content))
-
-        return "\n".join(
-            page.extract_text() or ""
-            for page in reader.pages
-        )
-
-    if lower.endswith(".docx"):
-        return extract_docx_text(content)
-
-    raise HTTPException(
-        status_code=415,
-        detail="Only PDF and DOCX resumes are supported",
-    )
-
-
-async def process_resume(
-    file: UploadFile,
-) -> tuple[str, str, dict[str, list[str]]]:
-    filename = file.filename or "resume"
-
-    try:
-        content = await file.read()
-    finally:
-        await file.close()
-
-    if not content:
+    if not isinstance(messages, list) or not messages:
         raise HTTPException(
             status_code=400,
-            detail="The selected resume is empty",
+            detail="Send a non-empty messages array.",
         )
 
-    if len(content) > MAX_RESUME_BYTES:
+    cleaned = []
+
+    for item in messages[-30:]:
+        if (
+            not isinstance(item, dict)
+            or item.get("role") not in {"user", "assistant"}
+        ):
+            continue
+
+        content = str(
+            item.get("content", "")
+        )[:8000].strip()
+
+        if content:
+            cleaned.append({
+                "role": item["role"],
+                "content": content,
+            })
+
+    if not cleaned or not any(
+        item["role"] == "user"
+        for item in cleaned
+    ):
         raise HTTPException(
-            status_code=413,
-            detail="Resume exceeds the 5 MB limit",
+            status_code=400,
+            detail="Send at least one valid user message.",
         )
+
+    system_prompt = """
+You are CareerAI, a practical career assistant
+for job seekers in India.
+
+Answer the exact question.
+Use clear, beginner-friendly language.
+Prioritize Bengaluru opportunities when relevant.
+Give practical career, resume and interview guidance.
+Never invent job vacancies, salaries or interview dates.
+Never claim a job is verified without checking its source.
+Do not invent qualifications or candidate experience.
+For live vacancies, direct users to CareerAI's Find Jobs section.
+""".strip()
 
     try:
-        resume_text = extract_resume_text(
-            filename,
-            content,
+        result = await external_json(
+            OPENROUTER_URL,
+            method="POST",
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Accept": "application/json",
+            },
+            payload={
+                "model": "google/gemma-4-26b-a4b-it:free",
+                "temperature": 0.2,
+                "max_tokens": 2048,
+                "reasoning": {
+                    "enabled": False,
+                },
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": system_prompt,
+                    },
+                    *cleaned,
+                ],
+            },
         )
-    except HTTPException:
-        raise
+
+        if not isinstance(result, dict):
+            raise RuntimeError(
+                "Invalid response format from OpenRouter."
+            )
+
+        api_error = result.get("error")
+
+        if api_error:
+            raise RuntimeError(
+                "OpenRouter error: "
+                + str(api_error)[:400]
+            )
+
+        choices = result.get("choices") or []
+
+        if not choices:
+            raise RuntimeError(
+                "OpenRouter returned no response choices. "
+                + json.dumps({
+                    "model": result.get("model"),
+                    "provider": result.get("provider"),
+                    "id": result.get("id"),
+                })
+            )
+
+        choice = choices[0]
+
+        if choice.get("error"):
+            raise RuntimeError(
+                "Model generation error: "
+                + str(choice["error"])[:400]
+            )
+
+        message = choice.get("message") or {}
+        content = message.get("content")
+
+        if isinstance(content, str):
+            answer = content.strip()
+
+        elif isinstance(content, list):
+            answer = "\n".join(
+                part.get("text", "")
+                for part in content
+                if isinstance(part, dict)
+                and isinstance(part.get("text"), str)
+            ).strip()
+
+        else:
+            answer = ""
+
+        if not answer:
+            diagnostic = {
+                "model": result.get("model"),
+                "provider": result.get("provider"),
+                "generation_id": result.get("id"),
+                "finish_reason": choice.get("finish_reason"),
+                "usage": result.get("usage"),
+            }
+
+            raise RuntimeError(
+                "Model returned no visible text: "
+                + json.dumps(diagnostic, ensure_ascii=True)
+            )
+
+        return {
+            "status": "success",
+            "model": result.get("model"),
+            "reply": answer,
+        }
+
     except Exception as exc:
         raise HTTPException(
-            status_code=422,
+            status_code=502,
             detail=(
-                "Could not read this resume: "
-                f"{str(exc)[:200]}"
+                "CareerAI AI service error: "
+                + str(exc)[:900]
             ),
         ) from exc
-
     if not resume_text.strip():
         raise HTTPException(
             status_code=422,

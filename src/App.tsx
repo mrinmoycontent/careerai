@@ -222,28 +222,47 @@ function App() {
         }`}
       >
         <div className="brand">
-          <div className="brand-mark">
-            <span>C</span>
-            <span className="brand-mark-dot" />
-          </div>
+  <button
+    type="button"
+    aria-label="Go to CareerAI Home"
+    onClick={() => selectSection("Overview")}
+    style={{
+      display: "flex",
+      alignItems: "center",
+      gap: "12px",
+      flex: 1,
+      minWidth: 0,
+      padding: 0,
+      border: 0,
+      background: "transparent",
+      color: "inherit",
+      textAlign: "left",
+      cursor: "pointer",
+    }}
+  >
+    <div className="brand-mark">
+      <span>C</span>
+      <span className="brand-mark-dot" />
+    </div>
 
-          <div>
-            <div className="brand-name">
-              career<span>ai.</span>
-            </div>
-            <div className="brand-caption">
-              CAREER INTELLIGENCE
-            </div>
-          </div>
+    <div>
+      <div className="brand-name">
+        career<span>ai.</span>
+      </div>
+      <div className="brand-caption">
+        CAREER INTELLIGENCE
+      </div>
+    </div>
+  </button>
 
-          <button
-            className="mobile-close"
-            onClick={() => setMobileMenu(false)}
-            aria-label="Close menu"
-          >
-            <X size={19} />
-          </button>
-        </div>
+  <button
+    className="mobile-close"
+    onClick={() => setMobileMenu(false)}
+    aria-label="Close menu"
+  >
+    <X size={19} />
+  </button>
+</div>
 
         <div className="sidebar-location">
           <MapPin size={14} />

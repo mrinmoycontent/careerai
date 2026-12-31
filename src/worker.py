@@ -137,7 +137,7 @@ def normalize_jobs(raw_jobs: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
         seen.add(job_id)
 
-        normalized.append({
+                normalized.append({
             "id": job_id,
             "title": job.get("title") or "Untitled opportunity",
             "company": job.get("company") or "Company not listed",
@@ -146,6 +146,9 @@ def normalize_jobs(raw_jobs: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "employment_type": job.get("type"),
             "skills": job.get("skills") or "",
             "posted_date": job.get("posted"),
+            "experience_years": job.get("experienceYears"),
+            "salary_lakhs_per_year": job.get("salaryLakhsPerYear"),
+            "government": bool(job.get("government", False)),
             "application_url": clean_job_url(job.get("url")),
             "source": "Youth4work",
             "availability_status": "unverified",

@@ -121,6 +121,7 @@ function App() {
   const [search, setSearch] = useState("");
   const [resumeName, setResumeName] = useState("");
   const [uploadedResumeFile, setUploadedResumeFile] = useState<File | null>(null);
+  const [resumeResultFile, setResumeResultFile] = useState<File | null>(null);
   const [showHelp, setShowHelp] = useState(false);
 
   const [resumeResult, setResumeResult] =
@@ -192,10 +193,12 @@ function App() {
     setResumeLoading(true);
     setResumeError("");
     setResumeResult(null);
+    setResumeResultFile(null);
 
     try {
       const result = await analyzeResume(file);
       setResumeResult(result);
+      setResumeResultFile(file);
     } catch (error) {
       setResumeError(
         error instanceof Error
@@ -439,7 +442,11 @@ function App() {
                 />
 
                 <button
-                  onClick={() => selectSection("Find Jobs")}
+                  type="button"
+                  onClick={() => {
+                    setSearch(search.trim());
+                    selectSection("Find Jobs");
+                  }}
                   className="search-submit"
                 >
                   Explore opportunities
@@ -587,6 +594,29 @@ function App() {
                         }}
                       />
                     </label>
+
+                    {uploadedResumeFile && (
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm">
+                        <span className="truncate text-slate-600">
+                          <FileText size={14} className="mr-2 inline" />
+                          {uploadedResumeFile.name}
+                        </span>
+                        <button
+                          type="button"
+                          className="font-semibold text-red-700 hover:underline disabled:opacity-50"
+                          disabled={resumeLoading}
+                          onClick={() => {
+                            setUploadedResumeFile(null);
+                            setResumeResultFile(null);
+                            setResumeName("");
+                            setResumeResult(null);
+                            setResumeError("");
+                          }}
+                        >
+                          Remove resume
+                        </button>
+                      </div>
+                    )}
 
                     {resumeLoading && (
                       <p
@@ -864,6 +894,8 @@ function App() {
               initialSearch={search}
               onHome={() => selectSection("Overview")}
               resumeFile={uploadedResumeFile}
+              resumeAnalysis={resumeResult}
+              resumeAnalysisFile={resumeResultFile}
               onResumeFileChange={setUploadedResumeFile}
               onResumeFileClear={() => setUploadedResumeFile(null)}
             />

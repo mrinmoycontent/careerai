@@ -896,8 +896,15 @@ function App() {
               resumeFile={uploadedResumeFile}
               resumeAnalysis={resumeResult}
               resumeAnalysisFile={resumeResultFile}
+              resumeAnalysisLoading={resumeLoading}
               onResumeFileChange={setUploadedResumeFile}
-              onResumeFileClear={() => setUploadedResumeFile(null)}
+              onResumeFileClear={() => {
+                setUploadedResumeFile(null);
+                setResumeResultFile(null);
+                setResumeName("");
+                setResumeResult(null);
+                setResumeError("");
+              }}
             />
           )}
 

@@ -79,57 +79,39 @@ _public_job_api_cache: dict[str, Any] = {"created": 0, "jobs": []}
 # ---------------------------------------------------------
 
 SKILL_LIBRARY = {
-    "Programming": [
-        "Python",
-        "Java",
-        "JavaScript",
-        "TypeScript",
-        "C++",
-    ],
+    "Programming": ["Python", "Java", "JavaScript", "TypeScript", "C++"],
     "Data Analytics": [
-        "SQL",
-        "Excel",
-        "Power BI",
-        "Tableau",
-        "Data Analysis",
-        "Data Cleaning",
+        "SQL", "Excel", "Power BI", "Tableau", "Data Analysis",
+        "Data Cleaning", "Power Query", "VLOOKUP", "XLOOKUP",
+        "Pivot Tables", "Data Validation", "MIS Reporting",
     ],
     "Digital Marketing": [
-        "SEO",
-        "SEM",
-        "Google Analytics",
-        "Content Marketing",
+        "SEO", "SEM", "Google Analytics", "Content Marketing",
         "Social Media Marketing",
     ],
     "Business Analysis": [
-        "Requirements Gathering",
-        "Documentation",
-        "Business Analysis",
-        "Reporting",
+        "Requirements Gathering", "Documentation", "Business Analysis",
+        "Reporting", "KPI Reporting",
     ],
     "Operations": [
-        "MIS",
-        "SLA",
-        "KPI",
-        "CRM",
-        "Customer Support",
-        "Troubleshooting",
+        "MIS", "SLA", "KPI", "CRM", "Salesforce", "Customer Support",
+        "Customer Service", "Troubleshooting", "Reconciliation",
+        "Process Improvement", "Merchant Operations", "Backend Operations",
+        "Payment Operations", "Refund Processing", "Case Management",
+        "Dispute Management", "Quality Monitoring", "Operations Reporting",
+        "Onboarding", "Email Support", "Chat Support",
     ],
-    "HR Operations": [
-        "Recruitment",
-        "Onboarding",
-        "HRMS",
-        "Payroll",
-    ],
+    "HR Operations": ["Recruitment", "Onboarding", "HRMS", "Payroll"],
     "Finance Operations": [
-        "Reconciliation",
-        "Invoice Processing",
+        "Reconciliation", "Invoice Processing", "Accounts Payable",
+        "Accounts Receivable",
     ],
 }
 
 SKILL_ALIASES = {
     "ms excel": "excel",
     "microsoft excel": "excel",
+    "advanced excel": "excel",
     "powerbi": "power bi",
     "ms powerpoint": "powerpoint",
     "microsoft powerpoint": "powerpoint",
@@ -137,6 +119,13 @@ SKILL_ALIASES = {
     "ts": "typescript",
     "py": "python",
     "google analytics 4": "google analytics",
+    "v look up": "vlookup",
+    "x look up": "xlookup",
+    "pivot table": "pivot tables",
+    "kpi tracking": "kpi",
+    "mis reporting": "mis",
+    "salesforce crm": "salesforce",
+    "customer service": "customer support",
 }
 
 
@@ -168,6 +157,76 @@ def normalize_skill(skill: str) -> str:
     value = re.sub(r"\s+", " ", value)
 
     return SKILL_ALIASES.get(value, value)
+
+
+ROLE_GROUPS = {
+    "operations": (
+        "operations", "operations associate", "operations executive",
+        "business operations", "merchant operations", "backend operations",
+        "operations analyst", "mis analyst", "process associate",
+        "process executive", "customer operations",
+    ),
+    "customer_support": (
+        "customer support", "customer service", "customer experience",
+        "client support", "support associate", "senior consultant customer support",
+        "email support", "chat support",
+    ),
+    "analytics": (
+        "data analyst", "business analyst", "reporting analyst",
+        "business intelligence", "bi analyst", "mis analyst",
+        "operations analyst",
+    ),
+    "finance": (
+        "finance operations", "financial analyst", "accounts payable",
+        "accounts receivable", "reconciliation",
+    ),
+}
+
+
+def _normalized_phrase_text(value: str) -> str:
+    return " " + re.sub(r"[^a-z0-9]+", " ", str(value or "").lower()).strip() + " "
+
+
+def _role_groups_for_text(value: str) -> set[str]:
+    normalized = _normalized_phrase_text(value)
+    matches = set()
+    for group, phrases in ROLE_GROUPS.items():
+        for phrase in phrases:
+            if _normalized_phrase_text(phrase) in normalized:
+                matches.add(group)
+                break
+    return matches
+
+
+def _job_skill_labels(job: dict[str, Any]) -> list[str]:
+    explicit = job.get("skills") or ""
+    if isinstance(explicit, list):
+        labels = [str(item).strip() for item in explicit if str(item).strip()]
+    else:
+        labels = [
+            item.strip()
+            for item in re.split(r"[,;|/\n]+", str(explicit))
+            if item.strip()
+        ]
+
+    job_text = " ".join(
+        str(job.get(key) or "")
+        for key in ("title", "description", "employment_type")
+    )
+    detected = [
+        skill
+        for group_skills in detect_skills(job_text).values()
+        for skill in group_skills
+    ]
+
+    combined = []
+    seen = set()
+    for label in [*labels, *detected]:
+        normalized = normalize_skill(label)
+        if normalized and normalized not in seen:
+            seen.add(normalized)
+            combined.append(label)
+    return combined
 
 
 # ---------------------------------------------------------
@@ -918,7 +977,7 @@ def _normalize_public_api_job(source: str, raw: dict[str, Any]) -> dict[str, Any
     state = str(loc.get("state") or "")
     country = str(loc.get("country") or "")
     remote = bool(loc.get("remote") or str(raw.get("work_mode") or "").lower() == "remote")
-    bengaluru = bool(re.search(r"\\b(bengaluru|bangalore)\\b", f"{city} {state}", re.I))
+    bengaluru = bool(re.search(r"\b(bengaluru|bangalore)\b", f"{city} {state}", re.I))
     india = not country or country.strip().lower() in {"india", "in"}
     if not india or not (bengaluru or remote):
         return None
@@ -967,9 +1026,9 @@ def _normalize_public_api_job(source: str, raw: dict[str, Any]) -> dict[str, Any
 
     job_type = str(raw.get("job_type") or "").strip()
     joined = f"{title} {summary} {job_type}"
-    if re.search(r"\\bwalk[\\s-]?in\\b|\\bwalk[\\s-]?interview\\b", joined, re.I):
+    if re.search(r"\bwalk[\s-]?in\b|\bwalk[\s-]?interview\b", joined, re.I):
         category_value = "walk-in"
-    elif job_type.lower() == "internship" or re.search(r"\\b(internship|intern)\\b", joined, re.I):
+    elif job_type.lower() == "internship" or re.search(r"\b(internship|intern)\b", joined, re.I):
         category_value = "internship"
     else:
         category_value = "job"
@@ -1240,21 +1299,44 @@ def job_matches_search(job: dict[str, Any], variants: list[str]) -> bool:
 
 @app.get("/api/jobs")
 async def get_jobs(
-    category: str = Query(
-        "all",
-        pattern="^(all|job|internship|walk-in)$",
-    ),
+    category: str = Query("all", pattern="^(all|job|internship|walk-in)$"),
     search: str = Query("", max_length=100),
     page: int = Query(1, ge=1),
-    page_size: int = Query(
-        20,
-        ge=1,
-        le=50,
-    ),
+    page_size: int = Query(20, ge=1, le=50),
 ):
     keyword = search.strip()
 
-    if keyword:
+    # Run dedicated walk-in discovery first, even when the user enters a keyword.
+    if category == "walk-in":
+        walkin_terms = ["walk-in"]
+        if keyword and re.sub(r"[^a-z0-9]+", " ", keyword.lower()).strip() not in {
+            "walk in", "walk in interview", "walk in drive"
+        }:
+            walkin_terms.append(f"walk-in {keyword}")
+
+        youth_task = asyncio.gather(*(
+            collect_jobs(job_type, max_pages=1, query=term)
+            for job_type in ("full-time", "part-time", "work-from-home")
+            for term in walkin_terms
+        ), return_exceptions=True)
+        rss_task = collect_google_news_rss(category="walk-in")
+        public_task = collect_public_job_api_search(["walk"])
+        youth_batches, rss_result, public_result = await asyncio.gather(
+            youth_task, rss_task, public_task, return_exceptions=True
+        )
+        raw = [
+            item
+            for batch in (youth_batches if isinstance(youth_batches, list) else [])
+            if isinstance(batch, list)
+            for item in batch
+        ]
+        listings = normalize_jobs(raw)
+        if isinstance(rss_result, list):
+            listings.extend(rss_result)
+        if isinstance(public_result, list):
+            listings.extend(public_result)
+
+    elif keyword:
         variants = job_search_variants(keyword)
         search_terms = variants[:3]
         youth_types = ["internship"] if category == "internship" else [
@@ -1293,31 +1375,11 @@ async def get_jobs(
             cached.extend(_public_job_api_cache.get("jobs", []))
             listings = [item for item in cached if job_matches_search(item, variants)]
 
-    elif category == "walk-in":
-        youth_task = asyncio.gather(*(
-            collect_jobs(job_type, max_pages=1, query="walk-in")
-            for job_type in ("full-time", "part-time", "work-from-home")
-        ), return_exceptions=True)
-        rss_task = collect_google_news_rss(category="walk-in")
-        public_task = collect_public_job_api_search(["walk"])
-        youth_batches, rss_result, public_result = await asyncio.gather(
-            youth_task, rss_task, public_task, return_exceptions=True
-        )
-        raw = [
-            item
-            for batch in (youth_batches if isinstance(youth_batches, list) else [])
-            if isinstance(batch, list)
-            for item in batch
-        ]
-        listings = normalize_jobs(raw)
-        if isinstance(rss_result, list):
-            listings.extend(rss_result)
-        if isinstance(public_result, list):
-            listings.extend(public_result)
-
-
     else:
-        listings = await get_all_listings()
+        try:
+            listings = await get_all_listings()
+        except HTTPException:
+            listings = []
 
     if keyword:
         variants = job_search_variants(keyword)
@@ -1327,20 +1389,11 @@ async def get_jobs(
         ]
 
     if category == "job":
-        listings = [
-            item for item in listings
-            if item["category"] == "job"
-        ]
+        listings = [item for item in listings if item["category"] == "job"]
     elif category == "internship":
-        listings = [
-            item for item in listings
-            if item["category"] == "internship"
-        ]
+        listings = [item for item in listings if item["category"] == "internship"]
     elif category == "walk-in":
-        listings = [
-            item for item in listings
-            if item["category"] == "walk-in"
-        ]
+        listings = [item for item in listings if item["category"] == "walk-in"]
 
     unique: dict[str, dict[str, Any]] = {}
     for item in listings:
@@ -1354,13 +1407,14 @@ async def get_jobs(
     message = ""
     if category == "walk-in" and total == 0:
         message = (
-            "No Bengaluru walk-in announcements were returned by "
-            "Youth4work or Google News RSS in the current search window."
+            "No Bengaluru walk-in announcements were returned by the connected "
+            "job feeds in the current search window. Try Refresh later; no events "
+            "are invented when sources return no announcements."
         )
     elif keyword and total == 0:
         message = (
             f"No Bengaluru listings matched '{keyword}' in the connected sources. "
-            "Try Non-voice, Chat support, KYC, or Work from home."
+            "Try a related role title or skill."
         )
 
     return {
@@ -1376,7 +1430,6 @@ async def get_jobs(
     }
 
 
-# ---------------------------------------------------------
 # RESUME-TO-JOB MATCHING
 # ---------------------------------------------------------
 
@@ -1384,62 +1437,87 @@ def match_resume_to_jobs(
     resume_skills: list[str],
     jobs: list[dict[str, Any]],
     limit: int = 10,
+    resume_text: str = "",
 ) -> list[dict[str, Any]]:
     candidate = {
         normalize_skill(skill)
         for skill in resume_skills
+        if normalize_skill(skill)
     }
+    if resume_text:
+        for group_skills in detect_skills(resume_text).values():
+            candidate.update(normalize_skill(skill) for skill in group_skills)
 
+    candidate_roles = _role_groups_for_text(resume_text)
     results = []
 
     for job in jobs:
-        required = [
-            skill.strip()
-            for skill in str(
-                job.get("skills") or ""
-            ).split(",")
-            if skill.strip()
-        ]
+        labels = _job_skill_labels(job)
+        required_by_normalized = {
+            normalize_skill(label): label
+            for label in labels
+            if normalize_skill(label)
+        }
+        required = set(required_by_normalized)
+        matched_normalized = required.intersection(candidate)
+        missing_normalized = required.difference(candidate)
+        matched = [required_by_normalized[key] for key in sorted(matched_normalized)]
+        missing = [required_by_normalized[key] for key in sorted(missing_normalized)]
 
-        if not required:
+        job_text = " ".join(
+            str(job.get(key) or "")
+            for key in ("title", "description", "employment_type")
+        )
+        job_roles = _role_groups_for_text(job_text)
+        role_overlap = candidate_roles.intersection(job_roles)
+
+        if required:
+            skill_score = round(len(matched_normalized) / len(required) * 100)
+            score = skill_score
+            if role_overlap:
+                score = round(skill_score * 0.85 + 15)
+            explanation = (
+                f"{len(matched_normalized)} of {len(required)} detected job skills matched."
+            )
+            if role_overlap:
+                explanation += (
+                    " Related role area: "
+                    + ", ".join(sorted(role_overlap)).replace("_", " ")
+                    + "."
+                )
+        elif role_overlap:
+            score = 45
+            explanation = (
+                "The role aligns with your resume, but the listing does not "
+                "provide enough skill detail for a reliable skills score."
+            )
+        else:
             continue
 
-        matched = [
-            skill for skill in required
-            if normalize_skill(skill) in candidate
-        ]
-
-        missing = [
-            skill for skill in required
-            if normalize_skill(skill) not in candidate
-        ]
-
-        score = round(
-            len(matched) / len(required) * 100
-        )
-
         results.append({
-            "job_id": job["id"],
-            "title": job["title"],
-            "company": job["company"],
-            "location": "Bengaluru",
+            "job_id": job.get("id", ""),
+            "title": job.get("title", "Opportunity"),
+            "company": job.get("company", "Company not listed"),
+            "location": job.get("location", "Bengaluru"),
             "match_percentage": score,
             "matched_skills": matched,
             "missing_skills": missing,
-            "application_url": job.get(
-                "application_url"
-            ),
-            "score_explanation": (
-                f"{len(matched)} of "
-                f"{len(required)} listed skills matched."
+            "application_url": job.get("application_url"),
+            "score_explanation": explanation,
+            "match_type": (
+                "Strong skill match" if score >= 75 else
+                "Potential match" if score >= 40 else
+                "Limited skill overlap"
             ),
         })
 
     return sorted(
         results,
-        key=lambda item: item["match_percentage"],
+        key=lambda item: (item["match_percentage"], len(item["matched_skills"])),
         reverse=True,
     )[:limit]
+
+
 
 
 class MatchRequest(BaseModel):
@@ -1628,6 +1706,7 @@ async def resume_match(
             candidate_skills,
             listings,
             limit=10,
+            resume_text=resume_text,
         )
 
     except HTTPException as exc:

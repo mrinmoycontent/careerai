@@ -315,7 +315,10 @@ export default function FeatureWorkspace({
   };
 
   useEffect(() => {
-    setQuery(initialSearch);
+    // Walk-in search is a dedicated category, not a normal keyword search.
+    // Do not let a previous Overview search hide valid walk-in announcements.
+    const initialTerm = section === "Walk-in Interviews" ? "" : initialSearch;
+    setQuery(initialTerm);
     setPage(1);
 
     if (
@@ -323,7 +326,7 @@ export default function FeatureWorkspace({
       section === "Internships" ||
       section === "Walk-in Interviews"
     ) {
-      void loadJobs(initialSearch, 1);
+      void loadJobs(initialTerm, 1);
     }
 
     // Load when section or incoming overview search changes.
@@ -840,19 +843,29 @@ export default function FeatureWorkspace({
                         </span>
                       </div>
 
-                      <p className="mt-2 text-xs text-slate-600">
-                        Matched:{" "}
-                        {Array.isArray(match.matched_skills)
-                          ? match.matched_skills.join(", ")
-                          : "None"}
-                      </p>
+                      {typeof match.match_type === "string" && (
+                        <p className="mt-2 text-xs font-semibold text-emerald-800">
+                          {match.match_type}
+                        </p>
+                      )}
 
-                      <p className="mt-1 text-xs text-slate-500">
-                        To build:{" "}
-                        {Array.isArray(match.missing_skills)
-                          ? match.missing_skills.join(", ")
-                          : "Not listed"}
-                      </p>
+                      {typeof match.score_explanation === "string" && (
+                        <p className="mt-1 text-sm text-slate-600">
+                          {match.score_explanation}
+                        </p>
+                      )}
+
+                      {Array.isArray(match.matched_skills) && match.matched_skills.length > 0 && (
+                        <p className="mt-2 text-xs text-slate-600">
+                          Matched skills: {match.matched_skills.join(", ")}
+                        </p>
+                      )}
+
+                      {Array.isArray(match.missing_skills) && match.missing_skills.length > 0 && (
+                        <p className="mt-1 text-xs text-slate-500">
+                          Other listed skills: {match.missing_skills.join(", ")}
+                        </p>
+                      )}
 
                       {typeof match.application_url === "string" && (
                         <a

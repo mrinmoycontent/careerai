@@ -55,6 +55,9 @@ type Props = {
   initialSearch?: string;
   onHome: () => void;
   resumeFile?: File | null;
+  resumeAnalysis?: Record<string, unknown> | null;
+  resumeAnalysisFile?: File | null;
+  resumeAnalysisLoading?: boolean;
   onResumeFileChange?: (file: File) => void;
   onResumeFileClear?: () => void;
 };
@@ -249,6 +252,9 @@ export default function FeatureWorkspace({
   initialSearch = "",
   onHome,
   resumeFile = null,
+  resumeAnalysis = null,
+  resumeAnalysisFile = null,
+  resumeAnalysisLoading = false,
   onResumeFileChange,
   onResumeFileClear,
 }: Props) {
@@ -263,6 +269,7 @@ export default function FeatureWorkspace({
   const [resume, setResume] = useState<ResumeAnalysis | null>(null);
   const [resumeName, setResumeName] = useState(resumeFile?.name || "");
   const [selectedResumeFile, setSelectedResumeFile] = useState<File | null>(null);
+  const [analyzedResumeFile, setAnalyzedResumeFile] = useState<File | null>(null);
   const [matchedResumeFile, setMatchedResumeFile] = useState<File | null>(null);
   const [resumeError, setResumeError] = useState("");
   const [resumeLoading, setResumeLoading] = useState(false);
@@ -347,6 +354,7 @@ export default function FeatureWorkspace({
     setResume(null);
     setResumeName("");
     setSelectedResumeFile(null);
+    setAnalyzedResumeFile(null);
     setMatchedResumeFile(null);
     onResumeFileClear?.();
     setResumeError("");
@@ -360,6 +368,8 @@ export default function FeatureWorkspace({
     setResumeName(file.name);
     if (section === "Job Matching") {
       setMatchedResumeFile(file);
+    } else {
+      setAnalyzedResumeFile(file);
     }
     setResumeLoading(true);
     setResumeError("");
@@ -385,19 +395,41 @@ export default function FeatureWorkspace({
 
   useEffect(() => {
     const file = selectedResumeFile || resumeFile;
-    if (
-      section !== "Job Matching" ||
-      !file ||
-      matchedResumeFile === file ||
-      resumeLoading
-    ) {
+    if (!file || resumeLoading) return;
+
+    if (section === "Resume Intelligence") {
+      // Avoid starting a second extraction while Overview is still processing.
+      if (resumeAnalysisLoading) return;
+      // Reuse the Overview analysis only when it belongs to this exact File.
+      if (resumeAnalysis && resumeAnalysisFile === file) {
+        setResume(resumeAnalysis as ResumeAnalysis);
+        setResumeName(file.name);
+        setResumeError("");
+        setAnalyzedResumeFile(file);
+        return;
+      }
+
+      if (analyzedResumeFile !== file) {
+        void handleResume(file);
+      }
       return;
     }
 
-    setMatchedResumeFile(file);
-    void handleResume(file);
+    if (section === "Job Matching" && matchedResumeFile !== file) {
+      void handleResume(file);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [section, selectedResumeFile, resumeFile, matchedResumeFile]);
+  }, [
+    section,
+    selectedResumeFile,
+    resumeFile,
+    resumeAnalysis,
+    resumeAnalysisFile,
+    resumeAnalysisLoading,
+    analyzedResumeFile,
+    matchedResumeFile,
+    resumeLoading,
+  ]);
 
   const sendChat = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -846,6 +878,12 @@ export default function FeatureWorkspace({
                       {typeof match.match_type === "string" && (
                         <p className="mt-2 text-xs font-semibold text-emerald-800">
                           {match.match_type}
+                        </p>
+                      )}
+
+                      {typeof match.score_confidence === "string" && (
+                        <p className="mt-1 text-xs text-slate-500">
+                          Evidence confidence: {match.score_confidence}
                         </p>
                       )}
 

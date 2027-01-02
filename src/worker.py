@@ -49,11 +49,13 @@ PUBLIC_JOB_API_SOURCES = {
     "Interveiw": "https://interveiw.com/api/public/v1/jobs",
 }
 PUBLIC_JOB_API_PAGE_SIZE = 20
-PUBLIC_JOB_API_MAX_PAGES = 5
+PUBLIC_JOB_API_MAX_PAGES = 2
 PUBLIC_JOB_API_CACHE_SECONDS = 300
 
 MAX_RESUME_BYTES = 5 * 1024 * 1024
 CACHE_TTL_SECONDS = 300
+ALL_LISTINGS_CACHE_SECONDS = 120
+JOB_SEARCH_CACHE_SECONDS = 90
 
 JOB_TYPES = (
     "full-time",
@@ -72,6 +74,8 @@ _jobs_cache: dict[str, Any] = {
 
 _rss_cache: dict[str, Any] = {"created": 0, "jobs": []}
 _public_job_api_cache: dict[str, Any] = {"created": 0, "jobs": []}
+_all_listings_cache: dict[str, Any] = {"created": 0, "jobs": []}
+_job_search_cache: dict[str, Any] = {}
 
 
 # ---------------------------------------------------------
@@ -129,24 +133,51 @@ SKILL_ALIASES = {
 }
 
 
+SKILL_PHRASE_ALIASES = {
+    "advanced excel": ("Data Analytics", "Excel"),
+    "microsoft excel": ("Data Analytics", "Excel"),
+    "ms excel": ("Data Analytics", "Excel"),
+    "microsoft office excel": ("Data Analytics", "Excel"),
+    "salesforce crm": ("Operations", "Salesforce"),
+    "salesforce administration": ("Operations", "Salesforce"),
+    "merchant queries": ("Operations", "Merchant Operations"),
+    "merchant support": ("Operations", "Merchant Operations"),
+    "merchant servicing": ("Operations", "Merchant Operations"),
+    "refunds": ("Operations", "Refund Processing"),
+    "refund handling": ("Operations", "Refund Processing"),
+    "chargeback": ("Operations", "Dispute Management"),
+    "chargebacks": ("Operations", "Dispute Management"),
+    "dispute resolution": ("Operations", "Dispute Management"),
+    "ticket resolution": ("Operations", "Case Management"),
+    "case resolution": ("Operations", "Case Management"),
+    "client servicing": ("Operations", "Customer Support"),
+    "customer issue resolution": ("Operations", "Customer Support"),
+    "email handling": ("Operations", "Email Support"),
+    "chat process": ("Operations", "Chat Support"),
+    "management information system": ("Data Analytics", "MIS Reporting"),
+    "management information systems": ("Data Analytics", "MIS Reporting"),
+    "google sheets": ("Data Analytics", "Excel"),
+}
+
+
 def detect_skills(resume_text: str) -> dict[str, list[str]]:
     detected: dict[str, list[str]] = {}
 
     for category, skills in SKILL_LIBRARY.items():
         matches = []
-
         for skill in skills:
-            pattern = (
-                r"(?<!\w)"
-                + re.escape(skill)
-                + r"(?!\w)"
-            )
-
+            pattern = r"(?<!\w)" + re.escape(skill) + r"(?!\w)"
             if re.search(pattern, resume_text, re.IGNORECASE):
                 matches.append(skill)
-
         if matches:
             detected[category] = matches
+
+    for phrase, (category, canonical) in SKILL_PHRASE_ALIASES.items():
+        pattern = r"(?<!\w)" + re.escape(phrase) + r"(?!\w)"
+        if re.search(pattern, resume_text, re.IGNORECASE):
+            bucket = detected.setdefault(category, [])
+            if canonical not in bucket:
+                bucket.append(canonical)
 
     return detected
 
@@ -411,11 +442,11 @@ async def external_text(
             method="GET",
             headers=js_headers,
             redirect="follow",
-            signal=js.AbortSignal.timeout(5500),
+            signal=js.AbortSignal.timeout(4500),
         ),
         timeout=6,
     )
-    body = await asyncio.wait_for(response.text(), timeout=3)
+    body = await asyncio.wait_for(response.text(), timeout=2.5)
     if not response.ok:
         raise RuntimeError(
             f"RSS source returned HTTP {response.status}: {body[:250]}"
@@ -465,7 +496,7 @@ async def external_json(
     fetch_options["signal"] = js.AbortSignal.timeout(5500)
     response = await asyncio.wait_for(
         js.fetch(url, **fetch_options),
-        timeout=6,
+        timeout=5,
     )
 
     body = await asyncio.wait_for(response.text(), timeout=3)
@@ -758,10 +789,9 @@ async def collect_google_news_rss(
         ])
     elif clean_search:
         feed_type = "internship" if category == "internship" else "job"
-        variants = job_search_variants(clean_search)
-        # Keep the exact phrase plus one high-value synonym; do not issue
-        # dozens of network requests for one search-box click.
-        terms = list(dict.fromkeys([clean_search, *variants[1:2]]))
+        # Keep targeted RSS to the exact entered phrase. Job-board APIs
+        # still receive a synonym variant where available.
+        terms = [clean_search]
         queries = []
         for term in terms:
             queries.extend([
@@ -769,7 +799,12 @@ async def collect_google_news_rss(
                 (feed_type, f'"{term}" Bangalore vacancies recruitment when:14d'),
             ])
     else:
-        queries = list(GOOGLE_NEWS_RSS_QUERIES)
+        queries = [
+            ("walk-in", '"walk-in" Bengaluru jobs hiring when:7d'),
+            ("job", "Bengaluru jobs hiring vacancy recruitment when:7d"),
+            ("job", '"non voice" Bengaluru jobs hiring when:7d'),
+            ("internship", "Bengaluru internship openings hiring when:7d"),
+        ]
 
     unique_queries: dict[str, str] = {}
     for feed_type, query in queries:
@@ -1108,31 +1143,19 @@ async def get_all_listings(
     force_refresh: bool = False,
 ) -> list[dict[str, Any]]:
     now = time.time()
+    cached_catalogue = list(_all_listings_cache.get("jobs", []))
+    catalogue_age = now - float(_all_listings_cache.get("created", 0))
+
+    if (
+        cached_catalogue
+        and not force_refresh
+        and catalogue_age < ALL_LISTINGS_CACHE_SECONDS
+    ):
+        return cached_catalogue
 
     public_task = collect_public_job_api_catalog(
         force_refresh=force_refresh,
     )
-
-    cache_is_valid = (
-        not force_refresh
-        and now - float(_jobs_cache.get("created", 0))
-        < CACHE_TTL_SECONDS
-    )
-
-    if cache_is_valid:
-        cached = []
-        for job_type in JOB_TYPES:
-            cached.extend(_jobs_cache.get(job_type, []))
-        public_jobs = await public_task
-        rss_jobs = await collect_google_news_rss()
-        merged = {
-            item["id"]: item
-            for item in [*cached, *public_jobs, *rss_jobs]
-        }
-        if merged:
-            return list(merged.values())
-
-    # Public job-board APIs and the existing feeds run concurrently.
     tasks = [
         collect_jobs(job_type, max_pages=1)
         for job_type in JOB_TYPES
@@ -1173,7 +1196,13 @@ async def get_all_listings(
             merged[item["id"]] = item
 
     if merged:
-        return list(merged.values())
+        jobs = list(merged.values())
+        _all_listings_cache.update({"created": now, "jobs": jobs})
+        return jobs
+
+    # Keep the last successful catalogue during a temporary source outage.
+    if cached_catalogue and catalogue_age < 86400:
+        return cached_catalogue
 
     cached = []
     for job_type in JOB_TYPES:
@@ -1181,7 +1210,9 @@ async def get_all_listings(
     cached.extend(_rss_cache.get("jobs", []))
     cached.extend(_public_job_api_cache.get("jobs", []))
     if cached:
-        return cached
+        jobs = list({item["id"]: item for item in cached}.values())
+        _all_listings_cache.update({"created": now, "jobs": jobs})
+        return jobs
 
     raise HTTPException(
         status_code=502,
@@ -1305,100 +1336,120 @@ async def get_jobs(
     page_size: int = Query(20, ge=1, le=50),
 ):
     keyword = search.strip()
+    normalized_keyword = re.sub(r"\s+", " ", keyword.lower())
+    cache_key = f"{category}:{normalized_keyword}"
+    cache_entry = _job_search_cache.get(cache_key, {})
+    cache_age = time.time() - float(cache_entry.get("created", 0))
 
-    # Run dedicated walk-in discovery first, even when the user enters a keyword.
-    if category == "walk-in":
-        walkin_terms = ["walk-in"]
-        if keyword and re.sub(r"[^a-z0-9]+", " ", keyword.lower()).strip() not in {
-            "walk in", "walk in interview", "walk in drive"
-        }:
-            walkin_terms.append(f"walk-in {keyword}")
-
-        youth_task = asyncio.gather(*(
-            collect_jobs(job_type, max_pages=1, query=term)
-            for job_type in ("full-time", "part-time", "work-from-home")
-            for term in walkin_terms
-        ), return_exceptions=True)
-        rss_task = collect_google_news_rss(category="walk-in")
-        public_task = collect_public_job_api_search(["walk"])
-        youth_batches, rss_result, public_result = await asyncio.gather(
-            youth_task, rss_task, public_task, return_exceptions=True
-        )
-        raw = [
-            item
-            for batch in (youth_batches if isinstance(youth_batches, list) else [])
-            if isinstance(batch, list)
-            for item in batch
-        ]
-        listings = normalize_jobs(raw)
-        if isinstance(rss_result, list):
-            listings.extend(rss_result)
-        if isinstance(public_result, list):
-            listings.extend(public_result)
-
-    elif keyword:
-        variants = job_search_variants(keyword)
-        search_terms = variants[:3]
-        youth_types = ["internship"] if category == "internship" else [
-            "full-time", "part-time", "work-from-home"
-        ]
-        youth_task = asyncio.gather(*(
-            collect_jobs(job_type, max_pages=1, query=term)
-            for job_type in youth_types
-            for term in search_terms[:2]
-        ), return_exceptions=True)
-        rss_task = collect_google_news_rss(search=keyword, category=category)
-        public_task = collect_public_job_api_search(
-            search_terms,
-            job_type="internship" if category == "internship" else None,
-        )
-        youth_batches, rss_result, public_result = await asyncio.gather(
-            youth_task, rss_task, public_task, return_exceptions=True
-        )
-        raw = [
-            item
-            for batch in (youth_batches if isinstance(youth_batches, list) else [])
-            if isinstance(batch, list)
-            for item in batch
-        ]
-        listings = normalize_jobs(raw)
-        if isinstance(rss_result, list):
-            listings.extend(rss_result)
-        if isinstance(public_result, list):
-            listings.extend(public_result)
-
-        if not listings:
-            cached = []
-            for job_type in JOB_TYPES:
-                cached.extend(_jobs_cache.get(job_type, []))
-            cached.extend(_rss_cache.get("jobs", []))
-            cached.extend(_public_job_api_cache.get("jobs", []))
-            listings = [item for item in cached if job_matches_search(item, variants)]
-
+    if cache_entry and cache_age < JOB_SEARCH_CACHE_SECONDS:
+        listings = list(cache_entry.get("jobs", []))
     else:
-        try:
-            listings = await get_all_listings()
-        except HTTPException:
-            listings = []
+        if category == "walk-in":
+            walkin_terms = ["walk-in"]
+            if keyword and re.sub(r"[^a-z0-9]+", " ", keyword.lower()).strip() not in {
+                "walk in", "walk in interview", "walk in drive"
+            }:
+                walkin_terms.append(f"walk-in {keyword}")
 
-    if keyword:
-        variants = job_search_variants(keyword)
-        listings = [
-            item for item in listings
-            if job_matches_search(item, variants)
-        ]
+            youth_task = asyncio.gather(*(
+                collect_jobs(job_type, max_pages=1, query=term)
+                for job_type in ("full-time", "part-time", "work-from-home")
+                for term in walkin_terms[:1]
+            ), return_exceptions=True)
+            rss_task = collect_google_news_rss(category="walk-in")
+            public_task = collect_public_job_api_search(["walk"])
+            youth_batches, rss_result, public_result = await asyncio.gather(
+                youth_task, rss_task, public_task, return_exceptions=True
+            )
+            raw = [
+                item
+                for batch in (youth_batches if isinstance(youth_batches, list) else [])
+                if isinstance(batch, list)
+                for item in batch
+            ]
+            listings = normalize_jobs(raw)
+            if isinstance(rss_result, list):
+                listings.extend(rss_result)
+            if isinstance(public_result, list):
+                listings.extend(public_result)
 
-    if category == "job":
-        listings = [item for item in listings if item["category"] == "job"]
-    elif category == "internship":
-        listings = [item for item in listings if item["category"] == "internship"]
-    elif category == "walk-in":
-        listings = [item for item in listings if item["category"] == "walk-in"]
+        elif keyword:
+            variants = job_search_variants(keyword)
+            search_terms = variants[:2]
+            youth_types = ["internship"] if category == "internship" else [
+                "full-time", "part-time", "work-from-home"
+            ]
+            youth_task = asyncio.gather(*(
+                collect_jobs(job_type, max_pages=1, query=search_terms[0])
+                for job_type in youth_types
+            ), return_exceptions=True)
+            rss_task = collect_google_news_rss(search=keyword, category=category)
+            public_task = collect_public_job_api_search(
+                search_terms,
+                job_type="internship" if category == "internship" else None,
+            )
+            youth_batches, rss_result, public_result = await asyncio.gather(
+                youth_task, rss_task, public_task, return_exceptions=True
+            )
+            raw = [
+                item
+                for batch in (youth_batches if isinstance(youth_batches, list) else [])
+                if isinstance(batch, list)
+                for item in batch
+            ]
+            listings = normalize_jobs(raw)
+            if isinstance(rss_result, list):
+                listings.extend(rss_result)
+            if isinstance(public_result, list):
+                listings.extend(public_result)
 
-    unique: dict[str, dict[str, Any]] = {}
-    for item in listings:
-        unique[item["id"]] = item
-    listings = list(unique.values())
+            if not listings:
+                cached = []
+                for job_type in JOB_TYPES:
+                    cached.extend(_jobs_cache.get(job_type, []))
+                cached.extend(_rss_cache.get("jobs", []))
+                cached.extend(_public_job_api_cache.get("jobs", []))
+                cached.extend(_all_listings_cache.get("jobs", []))
+                listings = [
+                    item for item in cached
+                    if job_matches_search(item, variants)
+                ]
+        else:
+            try:
+                listings = await get_all_listings()
+            except HTTPException:
+                listings = []
+
+        if keyword:
+            variants = job_search_variants(keyword)
+            listings = [
+                item for item in listings
+                if job_matches_search(item, variants)
+            ]
+
+        if category == "job":
+            listings = [item for item in listings if item["category"] == "job"]
+        elif category == "internship":
+            listings = [item for item in listings if item["category"] == "internship"]
+        elif category == "walk-in":
+            listings = [item for item in listings if item["category"] == "walk-in"]
+
+        unique: dict[str, dict[str, Any]] = {}
+        for item in listings:
+            unique[item["id"]] = item
+        listings = list(unique.values())
+
+        _job_search_cache[cache_key] = {
+            "created": time.time(),
+            "jobs": listings,
+        }
+        if len(_job_search_cache) > 100:
+            oldest = sorted(
+                _job_search_cache.items(),
+                key=lambda entry: float(entry[1].get("created", 0)),
+            )[:25]
+            for old_key, _ in oldest:
+                _job_search_cache.pop(old_key, None)
 
     total = len(listings)
     start = (page - 1) * page_size
@@ -1425,13 +1476,78 @@ async def get_jobs(
         "page": page,
         "page_size": page_size,
         "results": results,
-        "source_status": "live-query",
+        "source_status": (
+            "cached-query"
+            if cache_entry and cache_age < JOB_SEARCH_CACHE_SECONDS
+            else "live-query"
+        ),
         "message": message,
     }
 
-
 # RESUME-TO-JOB MATCHING
 # ---------------------------------------------------------
+
+def _job_skill_evidence(job: dict[str, Any]) -> dict[str, tuple[str, float, str]]:
+    explicit_value = job.get("skills") or ""
+    if isinstance(explicit_value, list):
+        explicit_labels = [
+            str(item).strip() for item in explicit_value if str(item).strip()
+        ]
+    else:
+        explicit_labels = [
+            item.strip()
+            for item in re.split(r"[,;|/\n]+", str(explicit_value))
+            if item.strip()
+        ]
+
+    job_text = " ".join(
+        str(job.get(key) or "")
+        for key in ("title", "description", "employment_type")
+    )
+    inferred_labels = [
+        skill
+        for group_skills in detect_skills(job_text).values()
+        for skill in group_skills
+    ]
+
+    evidence: dict[str, tuple[str, float, str]] = {}
+    specificity = {
+        "salesforce": 1.2,
+        "sql": 1.2,
+        "power bi": 1.2,
+        "power query": 1.2,
+        "tableau": 1.2,
+        "python": 1.2,
+        "excel": 1.1,
+        "vlookup": 1.15,
+        "xlookup": 1.15,
+        "pivot tables": 1.1,
+        "reconciliation": 1.1,
+        "merchant operations": 1.15,
+        "payment operations": 1.15,
+        "dispute management": 1.15,
+    }
+
+    for label in explicit_labels:
+        normalized = normalize_skill(label)
+        if normalized:
+            evidence[normalized] = (
+                label,
+                specificity.get(normalized, 1.0),
+                "explicit",
+            )
+
+    for label in inferred_labels:
+        normalized = normalize_skill(label)
+        if normalized and normalized not in evidence:
+            evidence[normalized] = (
+                label,
+                0.65 * specificity.get(normalized, 1.0),
+                "description",
+            )
+
+    return evidence
+
 
 def match_resume_to_jobs(
     resume_skills: list[str],
@@ -1446,78 +1562,117 @@ def match_resume_to_jobs(
     }
     if resume_text:
         for group_skills in detect_skills(resume_text).values():
-            candidate.update(normalize_skill(skill) for skill in group_skills)
+            candidate.update(
+                normalize_skill(skill)
+                for skill in group_skills
+                if normalize_skill(skill)
+            )
 
     candidate_roles = _role_groups_for_text(resume_text)
     results = []
 
     for job in jobs:
-        labels = _job_skill_labels(job)
-        required_by_normalized = {
-            normalize_skill(label): label
-            for label in labels
-            if normalize_skill(label)
-        }
-        required = set(required_by_normalized)
+        evidence = _job_skill_evidence(job)
+        required = set(evidence)
         matched_normalized = required.intersection(candidate)
         missing_normalized = required.difference(candidate)
-        matched = [required_by_normalized[key] for key in sorted(matched_normalized)]
-        missing = [required_by_normalized[key] for key in sorted(missing_normalized)]
 
+        total_weight = sum(weight for _, weight, _ in evidence.values())
+        matched_weight = sum(
+            evidence[key][1] for key in matched_normalized
+        )
+        skill_score = (
+            round(matched_weight / total_weight * 100)
+            if total_weight > 0 else 0
+        )
+
+        matched = sorted(
+            evidence[key][0] for key in matched_normalized
+        )
+        missing = sorted(
+            evidence[key][0] for key in missing_normalized
+        )
+
+        title = str(job.get("title") or "")
         job_text = " ".join(
             str(job.get(key) or "")
             for key in ("title", "description", "employment_type")
         )
+        title_roles = _role_groups_for_text(title)
         job_roles = _role_groups_for_text(job_text)
+        title_overlap = candidate_roles.intersection(title_roles)
         role_overlap = candidate_roles.intersection(job_roles)
 
         if required:
-            skill_score = round(len(matched_normalized) / len(required) * 100)
-            score = skill_score
             if role_overlap:
-                score = round(skill_score * 0.85 + 15)
-            explanation = (
-                f"{len(matched_normalized)} of {len(required)} detected job skills matched."
+                role_score = 100 if title_overlap else 70
+                score = round(skill_score * 0.80 + role_score * 0.20)
+            else:
+                score = skill_score
+
+            explicit_count = sum(
+                1 for _, _, source in evidence.values()
+                if source == "explicit"
             )
-            if role_overlap:
+            confidence = (
+                "High" if explicit_count >= 3 else
+                "Medium" if explicit_count > 0 or len(evidence) >= 3 else
+                "Limited"
+            )
+            explanation = (
+                f"Matched {len(matched_normalized)} of {len(required)} detected job skills "
+                f"({skill_score}% weighted skill coverage)."
+            )
+            if title_overlap:
                 explanation += (
-                    " Related role area: "
+                    " The job title aligns with your "
+                    + ", ".join(sorted(title_overlap)).replace("_", " ")
+                    + " experience."
+                )
+            elif role_overlap:
+                explanation += (
+                    " Related experience appears in the job description: "
                     + ", ".join(sorted(role_overlap)).replace("_", " ")
                     + "."
                 )
-        elif role_overlap:
-            score = 45
+        elif title_overlap or role_overlap:
+            score = 48 if title_overlap else 38
+            confidence = "Limited"
             explanation = (
-                "The role aligns with your resume, but the listing does not "
-                "provide enough skill detail for a reliable skills score."
+                "The role appears related to your experience, but this listing "
+                "does not provide enough skill requirements for a reliable score."
             )
         else:
             continue
 
         results.append({
             "job_id": job.get("id", ""),
-            "title": job.get("title", "Opportunity"),
+            "title": title or "Opportunity",
             "company": job.get("company", "Company not listed"),
             "location": job.get("location", "Bengaluru"),
-            "match_percentage": score,
+            "match_percentage": max(0, min(100, score)),
             "matched_skills": matched,
             "missing_skills": missing,
             "application_url": job.get("application_url"),
             "score_explanation": explanation,
+            "score_confidence": confidence,
             "match_type": (
-                "Strong skill match" if score >= 75 else
-                "Potential match" if score >= 40 else
-                "Limited skill overlap"
+                "Strong match" if score >= 80 else
+                "Good potential" if score >= 65 else
+                "Partial overlap" if score >= 45 else
+                "Limited evidence"
             ),
         })
 
     return sorted(
         results,
-        key=lambda item: (item["match_percentage"], len(item["matched_skills"])),
+        key=lambda item: (
+            item["match_percentage"],
+            len(item["matched_skills"]),
+            item["score_confidence"] == "High",
+        ),
         reverse=True,
     )[:limit]
-
-
 
 
 class MatchRequest(BaseModel):

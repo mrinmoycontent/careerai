@@ -57,6 +57,7 @@ type Props = {
   resumeFile?: File | null;
   resumeAnalysis?: Record<string, unknown> | null;
   resumeAnalysisFile?: File | null;
+  resumeAnalysisLoading?: boolean;
   onResumeFileChange?: (file: File) => void;
   onResumeFileClear?: () => void;
 };
@@ -253,6 +254,7 @@ export default function FeatureWorkspace({
   resumeFile = null,
   resumeAnalysis = null,
   resumeAnalysisFile = null,
+  resumeAnalysisLoading = false,
   onResumeFileChange,
   onResumeFileClear,
 }: Props) {
@@ -396,6 +398,8 @@ export default function FeatureWorkspace({
     if (!file || resumeLoading) return;
 
     if (section === "Resume Intelligence") {
+      // Avoid starting a second extraction while Overview is still processing.
+      if (resumeAnalysisLoading) return;
       // Reuse the Overview analysis only when it belongs to this exact File.
       if (resumeAnalysis && resumeAnalysisFile === file) {
         setResume(resumeAnalysis as ResumeAnalysis);
@@ -421,6 +425,7 @@ export default function FeatureWorkspace({
     resumeFile,
     resumeAnalysis,
     resumeAnalysisFile,
+    resumeAnalysisLoading,
     analyzedResumeFile,
     matchedResumeFile,
     resumeLoading,

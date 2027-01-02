@@ -122,12 +122,14 @@ export function getJobs(
   search = "",
   page = 1,
   pageSize = 20,
+  forceRefresh = false,
 ): Promise<JobListResponse> {
   const params = new URLSearchParams({
     category,
     search,
     page: String(page),
     page_size: String(pageSize),
+    refresh: String(forceRefresh),
   });
 
   return request<JobListResponse>(

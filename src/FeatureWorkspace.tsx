@@ -291,6 +291,7 @@ export default function FeatureWorkspace({
   const loadJobs = async (
     term = query,
     targetPage = 1,
+    forceRefresh = false,
   ) => {
     setJobsLoading(true);
     setJobError("");
@@ -303,6 +304,7 @@ export default function FeatureWorkspace({
         term,
         targetPage,
         PAGE_SIZE,
+        forceRefresh,
       );
 
       setJobs(response.results || []);
@@ -562,7 +564,7 @@ export default function FeatureWorkspace({
             <button
               type="button"
               className="font-semibold text-emerald-800 hover:underline"
-              onClick={() => void loadJobs(query, page)}
+              onClick={() => void loadJobs(query, page, true)}
               disabled={jobsLoading}
             >
               Refresh
@@ -946,7 +948,7 @@ export default function FeatureWorkspace({
             <button
               type="button"
               className={`${buttonClass} mt-4`}
-              onClick={() => void loadJobs("", 1)}
+              onClick={() => void loadJobs("", 1, true)}
               disabled={jobsLoading}
             >
               Search walk-ins
@@ -976,10 +978,28 @@ export default function FeatureWorkspace({
             <JobCard key={job.id} job={job} />
           ))}
 
-          {!jobsLoading && jobs.length === 0 && !jobError && !jobMessage && (
-            <p className={panelClass}>
-              No walk-in listings were returned by the connected source.
-            </p>
+          {!jobsLoading && jobs.length === 0 && !jobError && (
+            <div className={panelClass}>
+              <p className="font-semibold text-slate-800">
+                {jobMessage || "No current Bengaluru walk-in announcements were returned."}
+              </p>
+              <p className="mt-2 text-sm text-slate-600">
+                CareerAI does not invent interview dates or venues. Check these live portal searches as a backup:
+              </p>
+              <div className="mt-4 flex flex-wrap gap-2">
+                {buildExternalJobSearchLinks("Walk-in Interviews", "walk-in interview").map((link) => (
+                  <a
+                    key={link.label}
+                    href={link.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50"
+                  >
+                    {link.label} <ExternalLink size={13} />
+                  </a>
+                ))}
+              </div>
+            </div>
           )}
         </div>
       )}

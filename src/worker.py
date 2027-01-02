@@ -54,8 +54,8 @@ PUBLIC_JOB_API_CACHE_SECONDS = 300
 
 MAX_RESUME_BYTES = 5 * 1024 * 1024
 CACHE_TTL_SECONDS = 300
-ALL_LISTINGS_CACHE_SECONDS = 120
-JOB_SEARCH_CACHE_SECONDS = 90
+ALL_LISTINGS_CACHE_SECONDS = 300
+JOB_SEARCH_CACHE_SECONDS = 180
 
 JOB_TYPES = (
     "full-time",
@@ -442,9 +442,9 @@ async def external_text(
             method="GET",
             headers=js_headers,
             redirect="follow",
-            signal=js.AbortSignal.timeout(4500),
+            signal=js.AbortSignal.timeout(4000),
         ),
-        timeout=6,
+        timeout=4.5,
     )
     body = await asyncio.wait_for(response.text(), timeout=2.5)
     if not response.ok:
@@ -496,10 +496,10 @@ async def external_json(
     fetch_options["signal"] = js.AbortSignal.timeout(5500)
     response = await asyncio.wait_for(
         js.fetch(url, **fetch_options),
-        timeout=5,
+        timeout=4.5,
     )
 
-    body = await asyncio.wait_for(response.text(), timeout=3)
+    body = await asyncio.wait_for(response.text(), timeout=2.5)
 
     if not response.ok:
         raise RuntimeError(
@@ -752,6 +752,7 @@ async def collect_jobs(
 async def collect_google_news_rss(
     search: str = "",
     category: str = "",
+    force_refresh: bool = False,
 ) -> list[dict[str, Any]]:
     """Fetch Bengaluru job announcements from Google News RSS.
 
@@ -772,9 +773,9 @@ async def collect_google_news_rss(
     cache_age = now - float(cached_entry.get("created", 0))
     cached_empty = bool(cached_entry.get("empty", False))
 
-    if cached_jobs and cache_age < CACHE_TTL_SECONDS:
+    if not force_refresh and cached_jobs and cache_age < CACHE_TTL_SECONDS:
         return cached_jobs
-    if cached_empty and cache_age < 45:
+    if not force_refresh and cached_empty and cache_age < 45:
         return []
 
     if category == "walk-in":
@@ -1097,13 +1098,18 @@ def _normalize_public_api_job(source: str, raw: dict[str, Any]) -> dict[str, Any
 async def collect_public_job_api_search(
     search_terms: list[str],
     job_type: str | None = None,
+    force_refresh: bool = False,
 ) -> list[dict[str, Any]]:
     """Search the two documented public job APIs for Bengaluru roles."""
     terms = list(dict.fromkeys(x.strip() for x in search_terms if x.strip()))[:3] or [""]
     key = "|".join(terms) + "::" + str(job_type or "")
     now = time.time()
     cached = _public_job_api_query_cache.get(key)
-    if cached and now - float(cached.get("created", 0)) < 180:
+    if (
+        not force_refresh
+        and cached
+        and now - float(cached.get("created", 0)) < 180
+    ):
         return list(cached.get("jobs", []))
 
     async def read_query(source: str, endpoint: str, term: str):
@@ -1334,30 +1340,41 @@ async def get_jobs(
     search: str = Query("", max_length=100),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=50),
+    refresh: bool = Query(False),
 ):
     keyword = search.strip()
     normalized_keyword = re.sub(r"\s+", " ", keyword.lower())
     cache_key = f"{category}:{normalized_keyword}"
     cache_entry = _job_search_cache.get(cache_key, {})
     cache_age = time.time() - float(cache_entry.get("created", 0))
+    from_cache = bool(
+        not refresh
+        and cache_entry
+        and cache_age < JOB_SEARCH_CACHE_SECONDS
+        and cache_entry.get("jobs")
+    )
+    used_stale_fallback = False
 
-    if cache_entry and cache_age < JOB_SEARCH_CACHE_SECONDS:
+    if from_cache:
         listings = list(cache_entry.get("jobs", []))
     else:
         if category == "walk-in":
-            walkin_terms = ["walk-in"]
-            if keyword and re.sub(r"[^a-z0-9]+", " ", keyword.lower()).strip() not in {
-                "walk in", "walk in interview", "walk in drive"
-            }:
-                walkin_terms.append(f"walk-in {keyword}")
-
+            # Try both common spellings on the job board. The RSS collector
+            # runs its location-specific walk-in query set independently.
+            walkin_terms = ["walk-in", "walk in"]
             youth_task = asyncio.gather(*(
                 collect_jobs(job_type, max_pages=1, query=term)
                 for job_type in ("full-time", "part-time", "work-from-home")
-                for term in walkin_terms[:1]
+                for term in walkin_terms
             ), return_exceptions=True)
-            rss_task = collect_google_news_rss(category="walk-in")
-            public_task = collect_public_job_api_search(["walk"])
+            rss_task = collect_google_news_rss(
+                category="walk-in",
+                force_refresh=refresh,
+            )
+            public_task = collect_public_job_api_search(
+                ["walk-in", "walk in"],
+                force_refresh=refresh,
+            )
             youth_batches, rss_result, public_result = await asyncio.gather(
                 youth_task, rss_task, public_task, return_exceptions=True
             )
@@ -1383,10 +1400,15 @@ async def get_jobs(
                 collect_jobs(job_type, max_pages=1, query=search_terms[0])
                 for job_type in youth_types
             ), return_exceptions=True)
-            rss_task = collect_google_news_rss(search=keyword, category=category)
+            rss_task = collect_google_news_rss(
+                search=keyword,
+                category=category,
+                force_refresh=refresh,
+            )
             public_task = collect_public_job_api_search(
                 search_terms,
                 job_type="internship" if category == "internship" else None,
+                force_refresh=refresh,
             )
             youth_batches, rss_result, public_result = await asyncio.gather(
                 youth_task, rss_task, public_task, return_exceptions=True
@@ -1414,13 +1436,38 @@ async def get_jobs(
                     item for item in cached
                     if job_matches_search(item, variants)
                 ]
+                used_stale_fallback = bool(listings)
+
         else:
             try:
                 listings = await get_all_listings()
             except HTTPException:
                 listings = []
 
-        if keyword:
+        if category == "walk-in" and not listings:
+            # A source may time out temporarily. Reuse previously fetched
+            # Bengaluru listings that were already classified as walk-ins,
+            # rather than turning one transient empty response into a dead page.
+            cached = []
+            for job_type in JOB_TYPES:
+                cached.extend(_jobs_cache.get(job_type, []))
+            cached.extend(_rss_cache.get("jobs", []))
+            cached.extend(_public_job_api_cache.get("jobs", []))
+            cached.extend(_all_listings_cache.get("jobs", []))
+            for entry in _rss_cache.get("entries", {}).values():
+                cached.extend(entry.get("jobs", []))
+            cached.extend(
+                item
+                for entry in _public_job_api_query_cache.values()
+                for item in entry.get("jobs", [])
+            )
+            listings = [
+                item for item in cached
+                if item.get("category") == "walk-in"
+            ]
+            used_stale_fallback = bool(listings)
+
+        if keyword and category != "walk-in":
             variants = job_search_variants(keyword)
             listings = [
                 item for item in listings
@@ -1439,10 +1486,13 @@ async def get_jobs(
             unique[item["id"]] = item
         listings = list(unique.values())
 
-        _job_search_cache[cache_key] = {
-            "created": time.time(),
-            "jobs": listings,
-        }
+        # Do not cache empty results: a transient upstream failure must not
+        # suppress the next attempt for the full search-cache interval.
+        if listings:
+            _job_search_cache[cache_key] = {
+                "created": time.time(),
+                "jobs": listings,
+            }
         if len(_job_search_cache) > 100:
             oldest = sorted(
                 _job_search_cache.items(),
@@ -1459,8 +1509,8 @@ async def get_jobs(
     if category == "walk-in" and total == 0:
         message = (
             "No Bengaluru walk-in announcements were returned by the connected "
-            "job feeds in the current search window. Try Refresh later; no events "
-            "are invented when sources return no announcements."
+            "job feeds. Use Refresh to bypass cached source results; verify dates "
+            "and venues on the original employer announcement."
         )
     elif keyword and total == 0:
         message = (
@@ -1477,9 +1527,9 @@ async def get_jobs(
         "page_size": page_size,
         "results": results,
         "source_status": (
-            "cached-query"
-            if cache_entry and cache_age < JOB_SEARCH_CACHE_SECONDS
-            else "live-query"
+            "cached-query" if from_cache else
+            "stale-fallback" if used_stale_fallback else
+            "live-query"
         ),
         "message": message,
     }
